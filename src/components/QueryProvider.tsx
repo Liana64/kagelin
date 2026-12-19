@@ -193,8 +193,6 @@ export default function QueryProvider({
               // Cloud E2EE gates both restoreParkedQueue and resumePausedMutations on EncryptionGate unlock.
               if (isSelfHostedMode()) {
                 void restoreAndResumeParkedQueue(queryClient, user.id);
-              } else if (isGuest) {
-                queryClient.resumePausedMutations();
               }
             } else if (isGuest) {
               queryClient.resumePausedMutations();

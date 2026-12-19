@@ -90,7 +90,7 @@ export function UnlockScreen({
             setError(null);
           }}
           disabled={submitting}
-          autoComplete="current-password"
+          autoComplete={mode === "passphrase" ? "current-password" : "off"}
         />
 
         {error && (
@@ -119,6 +119,7 @@ export function UnlockScreen({
 
         <button
           type="button"
+          disabled={submitting}
           onClick={() => {
             setMode((m) =>
               m === "passphrase" ? "recovery-code" : "passphrase",

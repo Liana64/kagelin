@@ -36,7 +36,10 @@ async function rememberKeyRow(
 ): Promise<void> {
   await encryptionKeyRowCache.save(userId, row);
   // Only raised once unlocked so an untrusted row cannot lock out the device.
-  await keyChainMark.raise(userId, { sealed_v2_at: row.sealed_v2_at });
+  await keyChainMark.raise(userId, {
+    current_key_id: row.current_key_id,
+    sealed_v2_at: row.sealed_v2_at,
+  });
 }
 
 async function cacheMasterKey(
@@ -45,6 +48,9 @@ async function cacheMasterKey(
   row: Pick<EncryptionKeyRow, "current_key_id" | "retired_keys">,
 ): Promise<void> {
   const keyId = Number(currentKeyIdOf(row));
+  if (!Number.isInteger(keyId) || keyId < 1) {
+    throw new UnlockError("Invalid content key identifier from server.");
+  }
   const mark = await keyChainMark.load(userId);
   // Prevent server rollback to a retired key.
   if (keyId < mark.keyId) {
@@ -198,7 +204,8 @@ async function fetchEncryptionKeyRow(
       .maybeSingle();
     if (error) throw error;
     const row = (data as EncryptionKeyRow | null) ?? null;
-    if (row) await rememberKeyRow(userId, row);
+    // Cache wrapped row for offline unlock without raising keyChainMark before unlock.
+    if (row) await encryptionKeyRowCache.save(userId, row);
     return row;
   } catch (err) {
     const cached = await encryptionKeyRowCache.load(userId);
@@ -331,6 +338,7 @@ export async function unlockWithPassphrase(
   );
 
   await cacheMasterKey(userId, masterKey, row);
+  await rememberKeyRow(userId, row);
   ensureRotationVerifierInBackground(userId, masterKey, row);
   return masterKey;
 }
@@ -361,6 +369,7 @@ export async function unlockWithRecoveryCode(
   // A direct write, unlike the others, so a mismatched proof cannot block the unlock itself.
   await flagPassphraseReset(userId, currentKeyIdOf(row));
   await cacheMasterKey(userId, masterKey, row);
+  await rememberKeyRow(userId, row);
   ensureRotationVerifierInBackground(userId, masterKey, row);
   return masterKey;
 }
@@ -498,7 +507,11 @@ export async function rotateContentKey(
     ),
   ]);
 
-  const retired = { [ring.keyId]: ring.key, ...ring.retired };
+  const serverRetiredIds = new Set(Object.keys(row.retired_keys ?? {}));
+  const activeRetired = Object.fromEntries(
+    Object.entries(ring.retired).filter(([id]) => serverRetiredIds.has(id)),
+  );
+  const retired = { [ring.keyId]: ring.key, ...activeRetired };
   const wrappedRetired = Object.fromEntries(
     await Promise.all(
       Object.entries(retired).map(
