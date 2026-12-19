@@ -4,7 +4,7 @@ import {
   resolveSafeTarget,
   SsrfBlockedError,
   ssrfSafeFetch,
-} from "@/lib/webdav/ssrf-guard";
+} from "@/lib/webdav/check-ssrf";
 import {
   buildPropfindCalendarHomeXml,
   buildPropfindCollectionsXml,
@@ -242,6 +242,31 @@ async function fetchDiscoveryWithRedirects(
   throw new Error("CalDAV discovery redirect loop");
 }
 
+function assertTrustedDiscoveryTarget(from: URL, to: URL): void {
+  if (to.origin !== from.origin && !isSameApexIcloudHandoff(from, to)) {
+    throw new SsrfBlockedError(
+      "CalDAV discovery referenced a cross-origin URL",
+    );
+  }
+}
+
+async function readDiscoveryText(
+  response: CalDavUpstreamResponse,
+): Promise<string> {
+  if (response.body) {
+    const bytes = await readResponseWithCap(
+      response,
+      MAX_CALDAV_RESPONSE_BYTES,
+    );
+    return bytes ? new TextDecoder().decode(bytes) : "";
+  }
+  const text = await response.text();
+  if (text.length > MAX_CALDAV_RESPONSE_BYTES) {
+    throw new ResponseTooLargeError();
+  }
+  return text;
+}
+
 function ensureTrailingSlash(pathname: string): string {
   return pathname.endsWith("/") ? pathname : `${pathname}/`;
 }
@@ -340,7 +365,7 @@ export async function handleCalDavConnect(
     }
 
     entryUrl = principalStep.finalUrl;
-    const principalXml = await principalStep.response.text();
+    const principalXml = await readDiscoveryText(principalStep.response);
     const principalResponses = parseMultiStatus(principalXml);
     const principalHref = principalResponses.find(
       (r) => r.currentUserPrincipal,
@@ -354,6 +379,7 @@ export async function handleCalDavConnect(
         new URL(principalHref, entryUrl).toString(),
         deps,
       );
+      assertTrustedDiscoveryTarget(entryUrl, principalUrl);
 
       // 2. Discover calendar-home-set.
       const homeStep = await fetchDiscoveryWithRedirects(
@@ -379,7 +405,7 @@ export async function handleCalDavConnect(
         );
       }
 
-      const homeXml = await homeStep.response.text();
+      const homeXml = await readDiscoveryText(homeStep.response);
       const homeResponses = parseMultiStatus(homeXml);
       const homeHref = homeResponses.find(
         (r) => r.calendarHomeSet,
@@ -390,6 +416,7 @@ export async function handleCalDavConnect(
           new URL(homeHref, homeStep.finalUrl).toString(),
           deps,
         );
+        assertTrustedDiscoveryTarget(homeStep.finalUrl, homeUrl);
       } else {
         homeUrl = homeStep.finalUrl;
       }
@@ -427,7 +454,7 @@ export async function handleCalDavConnect(
       ? normalizeDavHref(principalUrl.pathname, canonicalOrigin)
       : null;
 
-    const collectionsXml = await collectionsStep.response.text();
+    const collectionsXml = await readDiscoveryText(collectionsStep.response);
     const parsedCollections = parseMultiStatus(collectionsXml);
 
     const collections: DiscoveredCalDavCollection[] = parsedCollections
@@ -837,8 +864,15 @@ export async function handleCalDavProxy(
       }
     }
 
+    const isNullBodyStatus =
+      upstreamRes.status === 204 ||
+      upstreamRes.status === 205 ||
+      upstreamRes.status === 304;
+
     return new Response(
-      responseBytes ? new Uint8Array(responseBytes).buffer : null,
+      !isNullBodyStatus && responseBytes
+        ? new Uint8Array(responseBytes).buffer
+        : null,
       {
         status: upstreamRes.status,
         headers: outHeaders,

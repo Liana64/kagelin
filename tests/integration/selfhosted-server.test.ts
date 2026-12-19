@@ -20,7 +20,7 @@ import {
 } from "@/server/auth/password";
 import { createPushScheduler } from "@/server/scheduler/pushScheduler";
 import { createSelfHostedApp } from "@/server/app";
-import { resolveSafeTarget } from "@/lib/webdav/ssrf-guard";
+import { resolveSafeTarget } from "@/lib/webdav/check-ssrf";
 
 describe("Self-Hosted Hono Server Integration", () => {
   let kagelinDb: KagelinDatabase;

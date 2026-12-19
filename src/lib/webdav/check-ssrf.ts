@@ -35,6 +35,40 @@ function isAllowedIp(ip: string, allowPrivateIps: boolean): boolean {
     : range === "unicast";
 }
 
+export function assertSafePushEndpoint(rawUrl: string): URL {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new SsrfBlockedError("Invalid push subscription endpoint");
+  }
+  if (url.protocol !== "https:") {
+    throw new SsrfBlockedError("Push subscription endpoint must use HTTPS");
+  }
+  if (url.username || url.password) {
+    throw new SsrfBlockedError(
+      "Push subscription endpoint must not include credentials",
+    );
+  }
+  const hostname = url.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".local") ||
+    hostname.endsWith(".internal")
+  ) {
+    throw new SsrfBlockedError(
+      "Push subscription endpoint host is not allowed",
+    );
+  }
+  if (ipaddr.isValid(hostname) && !isAllowedIp(hostname, false)) {
+    throw new SsrfBlockedError(
+      "Push subscription endpoint resolves to a disallowed IP",
+    );
+  }
+  return url;
+}
+
 export interface SafeTarget {
   url: URL;
   pinnedIp: string;

@@ -2,7 +2,7 @@ import {
   resolveSafeTarget,
   SsrfBlockedError,
   ssrfSafeFetch,
-} from "@/lib/webdav/ssrf-guard";
+} from "@/lib/webdav/check-ssrf";
 import type { PushTargetKind } from "@/server/db/repositories/pushTargets";
 import { DEFAULT_PUSH_TIMEOUT_MS } from "./dispatch";
 
@@ -216,19 +216,19 @@ export async function dispatchToExternalTarget(
       );
     });
 
-    const response = await Promise.race([
-      fetchFn(
-        target.url,
-        {
-          method: "POST",
-          headers,
-          body: bodyBuffer,
-          signal: controller.signal,
-        },
-        { allowPrivateIps },
-      ),
-      abortPromise,
-    ]);
+    const fetchPromise = fetchFn(
+      target.url,
+      {
+        method: "POST",
+        headers,
+        body: bodyBuffer,
+        signal: controller.signal,
+      },
+      { allowPrivateIps },
+    );
+    fetchPromise.catch(() => {});
+
+    const response = await Promise.race([fetchPromise, abortPromise]);
 
     if (response.ok) {
       return { ok: true, statusCode: response.status };

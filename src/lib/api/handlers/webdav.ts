@@ -1,4 +1,4 @@
-import { SsrfBlockedError, ssrfSafeFetch } from "@/lib/webdav/ssrf-guard";
+import { SsrfBlockedError, ssrfSafeFetch } from "@/lib/webdav/check-ssrf";
 import { enforceRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const ALLOWED_METHODS = [

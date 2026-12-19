@@ -22,9 +22,9 @@ import {
   pinnedLookup,
   ssrfSafeFetch,
   SsrfBlockedError,
-} from "@/lib/webdav/ssrf-guard";
+} from "@/lib/webdav/check-ssrf";
 
-describe("ssrf-guard", () => {
+describe("check-ssrf", () => {
   beforeEach(() => {
     mockLookup.mockReset();
   });

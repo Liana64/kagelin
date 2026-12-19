@@ -3,10 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 const mockSsrfSafeFetch = vi.fn();
 
-vi.mock("@/lib/webdav/ssrf-guard", async () => {
+vi.mock("@/lib/webdav/check-ssrf", async () => {
   const actual = await vi.importActual<
-    typeof import("@/lib/webdav/ssrf-guard")
-  >("@/lib/webdav/ssrf-guard");
+    typeof import("@/lib/webdav/check-ssrf")
+  >("@/lib/webdav/check-ssrf");
   return {
     ...actual,
     ssrfSafeFetch: (...args: unknown[]) => mockSsrfSafeFetch(...args),
@@ -27,7 +27,7 @@ vi.mock("@/lib/rate-limit", async () => {
 });
 
 import { POST, OPTIONS } from "@/../app/api/webdav/[[...path]]/route";
-import { SsrfBlockedError } from "@/lib/webdav/ssrf-guard";
+import { SsrfBlockedError } from "@/lib/webdav/check-ssrf";
 
 function makeRequest(
   method: string,
