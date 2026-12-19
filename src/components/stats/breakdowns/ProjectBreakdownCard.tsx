@@ -57,7 +57,7 @@ export function ProjectBreakdownCard({
     ];
   }
 
-  const max = rows[0]?.count ?? 0;
+  const max = rows.reduce((m, r) => Math.max(m, r.count), 0);
   const items: StatsBarListItem[] = rows.map((r) => ({
     key: r.key,
     label: r.label,

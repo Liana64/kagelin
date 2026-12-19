@@ -53,7 +53,9 @@ export function DayCutDialog(props: DayCutDialogProps) {
 }
 
 function DayCutDialogContent({ open, onOpenChange }: DayCutDialogProps) {
-  const { data: tasks = [] } = useTasks({ projectId: "all" });
+  const { data: tasks = [], isLoading: tasksLoading } = useTasks({
+    projectId: "all",
+  });
   const { data: projects = [] } = useProjects();
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
@@ -65,13 +67,17 @@ function DayCutDialogContent({ open, onOpenChange }: DayCutDialogProps) {
   const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open && !prevOpenRef.current) {
+    if (!open) {
+      prevOpenRef.current = false;
+      return;
+    }
+    if (!tasksLoading && !prevOpenRef.current) {
       setQueue(getLingeringTasks(tasks));
       setIndex(0);
       setTallies(INITIAL_TALLIES);
+      prevOpenRef.current = true;
     }
-    prevOpenRef.current = open;
-  }, [open, tasks]);
+  }, [open, tasks, tasksLoading]);
 
   const projectsMap = new Map<string, Project>();
   for (const p of projects) {
