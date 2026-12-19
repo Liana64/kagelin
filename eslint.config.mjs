@@ -2,7 +2,6 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import { recommended as tailwindRecommended } from "@poupe/eslint-plugin-tailwindcss";
-import reactCompiler from "eslint-plugin-react-compiler";
 import { plugin as shadcnPlugin } from "@shadcn/lint";
 import noUnboundedSupabaseSelect from "./eslint-rules/no-unbounded-supabase-select.mjs";
 import noElevatedMatteTokens from "./eslint-rules/no-elevated-matte-tokens.mjs";
@@ -51,7 +50,6 @@ const eslintConfig = defineConfig([
           varsIgnorePattern: "^_",
         },
       ],
-      "react-compiler/react-compiler": "error",
       "react-hooks/set-state-in-effect": "off",
       "no-restricted-imports": [
         "error",
@@ -150,7 +148,6 @@ const eslintConfig = defineConfig([
       ],
     },
     plugins: {
-      "react-compiler": reactCompiler,
       shadcn: shadcnPlugin,
       local: {
         rules: {

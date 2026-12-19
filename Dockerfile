@@ -11,14 +11,18 @@ RUN npm run build:selfhosted
 
 FROM --platform=$BUILDPLATFORM node:24.15-alpine AS server-deps
 WORKDIR /server-deps
-COPY --from=builder /app/package.json /tmp/root-package.json
+COPY --from=builder /app/package-lock.json /tmp/root-package-lock.json
 RUN node -e ' \
   const fs = require("node:fs"); \
-  const root = JSON.parse(fs.readFileSync("/tmp/root-package.json", "utf8")); \
+  const lock = JSON.parse(fs.readFileSync("/tmp/root-package-lock.json", "utf8")); \
   const names = ["hono", "@hono/node-server", "web-push", "ipaddr.js", "undici", "zod", "fast-xml-parser"]; \
-  const dependencies = Object.fromEntries(names.map((n) => [n, root.dependencies[n]])); \
+  const dependencies = Object.fromEntries(names.map((n) => { \
+    const v = lock.packages?.["node_modules/" + n]?.version; \
+    if (!v) throw new Error("Missing locked version for " + n); \
+    return [n, v]; \
+  })); \
   fs.writeFileSync("package.json", JSON.stringify({ name: "kagelin-server-deps", private: true, dependencies }, null, 2)); \
-' && npm install --omit=dev --no-audit --no-fund && rm -f /tmp/root-package.json
+' && npm install --omit=dev --ignore-scripts --no-audit --no-fund && rm -f /tmp/root-package-lock.json
 
 FROM node:24.15-alpine AS runtime
 WORKDIR /app
