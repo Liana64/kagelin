@@ -69,6 +69,9 @@ function resolveExpectedOrigin(request: Request, trustProxy: boolean): string {
   return `${scheme}://${host}`;
 }
 
+const MAX_WEBDAV_BYTES = 50 * 1024 * 1024;
+const WEBDAV_TIMEOUT_MS = 30_000;
+
 export async function handleWebDavProxy(
   request: Request,
   pathSegments: string[],
@@ -121,10 +124,24 @@ export async function handleWebDavProxy(
     forwardHeaders.set(key, value);
   }
 
+  const reqLen = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(reqLen) && reqLen > MAX_WEBDAV_BYTES) {
+    return Response.json(
+      { error: "Request body exceeds size limit" },
+      { status: 413 },
+    );
+  }
+
   const body =
     method !== "GET" && method !== "HEAD" && method !== "OPTIONS"
       ? await request.arrayBuffer()
       : undefined;
+  if (body && body.byteLength > MAX_WEBDAV_BYTES) {
+    return Response.json(
+      { error: "Request body exceeds size limit" },
+      { status: 413 },
+    );
+  }
 
   const allowPrivateIps =
     process.env.KAGELIN_WEBDAV_ALLOW_PRIVATE_IPS === "true";
@@ -134,12 +151,27 @@ export async function handleWebDavProxy(
       method,
       headers: forwardHeaders,
       body,
+      signal: AbortSignal.timeout(WEBDAV_TIMEOUT_MS),
     };
     const response = allowPrivateIps
       ? await ssrfSafeFetch(targetUrl, fetchInit, { allowPrivateIps: true })
       : await ssrfSafeFetch(targetUrl, fetchInit);
 
+    const resLen = Number(response.headers.get("content-length") ?? "0");
+    if (Number.isFinite(resLen) && resLen > MAX_WEBDAV_BYTES) {
+      return Response.json(
+        { error: "Upstream response exceeds size limit" },
+        { status: 502 },
+      );
+    }
+
     const responseBody = await response.arrayBuffer();
+    if (responseBody.byteLength > MAX_WEBDAV_BYTES) {
+      return Response.json(
+        { error: "Upstream response exceeds size limit" },
+        { status: 502 },
+      );
+    }
     const responseHeaders = new Headers();
 
     for (const [key, value] of response.headers.entries()) {
@@ -159,7 +191,9 @@ export async function handleWebDavProxy(
     if (err instanceof SsrfBlockedError) {
       return Response.json({ error: err.message }, { status: 400 });
     }
-    const message = err instanceof Error ? err.message : "Unknown proxy error";
-    return Response.json({ error: message }, { status: 502 });
+    return Response.json(
+      { error: "WebDAV upstream request failed" },
+      { status: 502 },
+    );
   }
 }
