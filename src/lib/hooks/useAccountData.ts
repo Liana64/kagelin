@@ -69,9 +69,26 @@ export function useAccountData() {
               newItem.user_id = user.id;
             }
 
-            if (type === "tasks" && item.project_id) {
-              newItem.project_id =
-                idMap.get(item.project_id) || item.project_id;
+            if (type === "tasks") {
+              if (item.project_id) {
+                newItem.project_id = idMap.get(item.project_id) ?? null;
+              }
+              if (item.parent_id) {
+                newItem.parent_id = idMap.get(item.parent_id) ?? null;
+              }
+              delete newItem.remote_calendar_id;
+              delete newItem.remote_id;
+              delete newItem.etag;
+              delete newItem.sync_state;
+            }
+            if (type === "calendar_events") {
+              delete newItem.remote_calendar_id;
+              delete newItem.remote_id;
+              delete newItem.etag;
+              delete newItem.sync_state;
+            }
+            if (type === "focus_logs" && item.task_id) {
+              newItem.task_id = idMap.get(item.task_id) ?? null;
             }
             if (type === "habit_entries" && item.habit_id) {
               newItem.habit_id = idMap.get(item.habit_id) || item.habit_id;
@@ -149,7 +166,10 @@ export function useAccountData() {
         }
       }
 
-      if (data.location_history) {
+      if (
+        Array.isArray(data.location_history) &&
+        data.location_history.every((x): x is string => typeof x === "string")
+      ) {
         useLocationHistoryStore.setState({ locations: data.location_history });
       }
 

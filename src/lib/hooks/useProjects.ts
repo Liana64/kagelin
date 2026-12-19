@@ -14,9 +14,12 @@ export function useProjects() {
     queryKey: ["projects", isGuestMode],
     queryFn: async (): Promise<Project[]> => {
       if (isGuestMode) {
-        return mockStore
-          .getProjects()
+        const active = mockStore.getProjects().filter((p) => !p.is_archived);
+        const inbox = active.filter((p) => p.is_inbox);
+        const rest = active
+          .filter((p) => !p.is_inbox)
           .sort((a, b) => compareReadable(a.name, b.name));
+        return [...inbox, ...rest];
       }
 
       // Name is encrypted at rest; sorted client-side.
