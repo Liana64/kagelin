@@ -1064,6 +1064,7 @@ function TaskListBase({
 
   if (
     processedTasks.active.length === 0 &&
+    processedTasks.evening.length === 0 &&
     processedTasks.completed.length === 0
   ) {
     return (
