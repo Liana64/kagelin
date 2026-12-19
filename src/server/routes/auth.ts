@@ -157,6 +157,11 @@ export function createAuthRoutes(deps: RouteDeps): Hono {
       | undefined;
 
     if (!user) {
+      await verifyPassword(
+        parsed.data.password,
+        "00000000000000000000000000000000",
+        "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      );
       return apiError(401, "INVALID_CREDENTIALS", "Invalid email or password");
     }
 
