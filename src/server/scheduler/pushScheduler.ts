@@ -724,13 +724,21 @@ export function createPushScheduler(
         let lastErrorMessage: string | null = null;
 
         if (subs.length > 0) {
-          const targets = subs.map((sub) => ({
-            id: sub.id,
-            endpoint: sub.endpoint,
-            subscription: JSON.parse(
-              sub.subscription,
-            ) as webPush.PushSubscription,
-          }));
+          const targets = subs.flatMap((sub) => {
+            try {
+              return [
+                {
+                  id: sub.id,
+                  endpoint: sub.endpoint,
+                  subscription: JSON.parse(
+                    sub.subscription,
+                  ) as webPush.PushSubscription,
+                },
+              ];
+            } catch {
+              return [];
+            }
+          });
 
           const summary = await dispatchToSubscriptions(
             targets,
@@ -838,7 +846,9 @@ export function createPushScheduler(
     start() {
       if (timer) return;
       timer = setInterval(() => {
-        void tick();
+        tick().catch((err) => {
+          console.error("[pushScheduler] tick failed:", err);
+        });
       }, intervalMs);
       timer.unref();
     },
