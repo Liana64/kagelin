@@ -3,7 +3,6 @@ import withSerwistInit from "@serwist/next";
 import { version } from "./package.json";
 
 import bundleAnalyzer from "@next/bundle-analyzer";
-import { contentSecurityPolicyHeader } from "@/lib/security/csp";
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
@@ -66,13 +65,6 @@ const nextConfig: NextConfig = {
                       },
                     ]
                   : []),
-                contentSecurityPolicyHeader({
-                  supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-                  mode:
-                    process.env.CSP_MODE === "report-only"
-                      ? "report-only"
-                      : undefined,
-                }),
               ],
             },
             {

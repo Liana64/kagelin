@@ -2,9 +2,24 @@ export interface CspOptions {
   supabaseUrl?: string;
   mode?: "enforce" | "report-only";
   selfHosted?: boolean;
+  nonce?: string;
+  isDev?: boolean;
 }
 
+export const CSP_NONCE_HEADER = "x-nonce";
+
 const TURNSTILE = "https://challenges.cloudflare.com";
+const VALID_NONCE_RE = /^[A-Za-z0-9+/=_-]{16,128}$/;
+
+export function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
 
 function parseUrl(url: string | undefined): URL | null {
   if (!url) return null;
@@ -39,14 +54,28 @@ export function contentSecurityPolicyHeader(options: CspOptions = {}): {
         TURNSTILE,
       ].filter((source): source is string => Boolean(source));
 
-  const scriptSrc = options.selfHosted
-    ? ["'self'", "'unsafe-inline'", "'unsafe-eval'"]
-    : ["'self'", "'unsafe-inline'", "'unsafe-eval'", TURNSTILE];
+  const validNonce =
+    options.nonce && VALID_NONCE_RE.test(options.nonce)
+      ? options.nonce
+      : undefined;
+
+  const scriptSrc = validNonce
+    ? [
+        "'self'",
+        `'nonce-${validNonce}'`,
+        "'strict-dynamic'",
+        "'wasm-unsafe-eval'",
+        ...(options.isDev ? ["'unsafe-eval'"] : []),
+        ...(!options.selfHosted ? [TURNSTILE] : []),
+      ]
+    : options.selfHosted
+      ? ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"]
+      : ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", TURNSTILE];
 
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": scriptSrc,
-    // Next.js runtime and next/font inject un-nonced <style> tags
+    // Next.js runtime, Tailwind inline styles, and next/font inject un-nonced styles
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:"],
     "connect-src": connectSrc,

@@ -23,9 +23,11 @@ export function useWakeLock(enabled: boolean): void {
     }
 
     let isCancelled = false;
+    let acquiring = false;
 
     async function acquireLock() {
       if (
+        acquiring ||
         typeof navigator === "undefined" ||
         !("wakeLock" in navigator) ||
         (sentinelRef.current && !sentinelRef.current.released)
@@ -33,6 +35,7 @@ export function useWakeLock(enabled: boolean): void {
         return;
       }
 
+      acquiring = true;
       try {
         const sentinel = await navigator.wakeLock.request("screen");
         if (isCancelled) {
@@ -40,6 +43,9 @@ export function useWakeLock(enabled: boolean): void {
           return;
         }
 
+        if (sentinelRef.current && !sentinelRef.current.released) {
+          sentinelRef.current.release().catch(() => {});
+        }
         sentinelRef.current = sentinel;
         sentinel.addEventListener("release", () => {
           if (sentinelRef.current === sentinel) {
@@ -48,6 +54,8 @@ export function useWakeLock(enabled: boolean): void {
         });
       } catch {
         // Silently swallow unsupported, battery-saver NotAllowedError, or other rejections
+      } finally {
+        acquiring = false;
       }
     }
 

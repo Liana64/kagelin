@@ -4,6 +4,9 @@ import { useSyncExternalStore } from "react";
 import { del, get, set } from "idb-keyval";
 import type { VersionedEntityType } from "@/lib/data/errors";
 import { useUiStore } from "@/lib/store/uiStore";
+import { keyStore } from "@/lib/crypto/keyStore";
+import { keyForEnvelope } from "@/lib/crypto/keyring";
+import { openEnvelope, sealEnvelope } from "@/lib/crypto/envelope";
 
 export const CONFLICT_COPIES_IDB_KEY = "kanso_conflict_copies";
 export const CONFLICT_COPY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,6 +38,7 @@ const EMPTY_SNAPSHOT: ConflictCopy[] = [];
 
 let purgeEpoch = 0;
 let hydrated = false;
+let requiresEncryption = false;
 const memoryMap = new Map<string, ConflictCopy>();
 let snapshot: ConflictCopy[] = EMPTY_SNAPSHOT;
 let writeQueue: Promise<void> = Promise.resolve();
@@ -126,12 +130,59 @@ function enqueue<T>(op: () => Promise<T>): Promise<T> {
   return next;
 }
 
+interface EncryptedConflictCopiesBlob {
+  encrypted: true;
+  userId: string;
+  payload: string;
+}
+
+function isEncryptedBlob(value: unknown): value is EncryptedConflictCopiesBlob {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<EncryptedConflictCopiesBlob>;
+  return (
+    candidate.encrypted === true &&
+    typeof candidate.userId === "string" &&
+    typeof candidate.payload === "string"
+  );
+}
+
+function conflictCopyBinding(userId: string) {
+  return {
+    userId,
+    table: "local_cache",
+    column: "conflict_copies",
+    rowId: "singleton",
+  };
+}
+
 async function persistCurrentMap(capturedEpoch: number): Promise<void> {
   if (capturedEpoch !== purgeEpoch) return;
   if (memoryMap.size === 0) {
     await del(CONFLICT_COPIES_IDB_KEY);
     return;
   }
+  const userId = await keyStore.loadUserId();
+  const ring = userId ? await keyStore.loadKeyring(userId) : null;
+  if (capturedEpoch !== purgeEpoch) return;
+  if (userId && ring && ring.key.byteLength === 32) {
+    requiresEncryption = true;
+    const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
+    const payload = await sealEnvelope(
+      ring.key,
+      bytes,
+      ring.keyId,
+      conflictCopyBinding(userId),
+    );
+    if (capturedEpoch !== purgeEpoch) return;
+    const blob: EncryptedConflictCopiesBlob = {
+      encrypted: true,
+      userId,
+      payload,
+    };
+    await set(CONFLICT_COPIES_IDB_KEY, blob);
+    return;
+  }
+  if (requiresEncryption) return;
   await set(CONFLICT_COPIES_IDB_KEY, snapshot);
 }
 
@@ -147,14 +198,44 @@ async function ensureHydratedInternal(capturedEpoch: number): Promise<void> {
     return;
   }
 
-  const stored = await get<ConflictCopy[]>(CONFLICT_COPIES_IDB_KEY);
+  const rawStored = await get<unknown>(CONFLICT_COPIES_IDB_KEY);
   if (capturedEpoch !== purgeEpoch) return;
+
+  let stored: ConflictCopy[] | null = null;
+  if (isEncryptedBlob(rawStored)) {
+    requiresEncryption = true;
+    const activeUserId = await keyStore.loadUserId();
+    if (capturedEpoch !== purgeEpoch) return;
+    if (activeUserId !== rawStored.userId) {
+      return;
+    }
+    const ring = await keyStore.loadKeyring(rawStored.userId);
+    if (capturedEpoch !== purgeEpoch) return;
+    if (!ring) {
+      return;
+    }
+    const key = keyForEnvelope(ring, rawStored.payload);
+    if (!key) return;
+    try {
+      const bytes = await openEnvelope(
+        key,
+        rawStored.payload,
+        conflictCopyBinding(rawStored.userId),
+      );
+      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+      if (Array.isArray(parsed)) stored = parsed as ConflictCopy[];
+    } catch {
+      return;
+    }
+  } else if (Array.isArray(rawStored)) {
+    stored = rawStored as ConflictCopy[];
+  }
 
   memoryMap.clear();
   const now = Date.now();
   let prunedOnLoad = false;
 
-  if (Array.isArray(stored)) {
+  if (stored) {
     for (const entry of stored) {
       if (!entry || typeof entry.key !== "string") continue;
       if (now - entry.updatedAt > CONFLICT_COPY_TTL_MS) {
@@ -179,7 +260,7 @@ function enqueueWrite(mutate: () => boolean): Promise<void> {
   return enqueue(async () => {
     if (capturedEpoch !== purgeEpoch) return;
     await ensureHydratedInternal(capturedEpoch);
-    if (capturedEpoch !== purgeEpoch) return;
+    if (capturedEpoch !== purgeEpoch || !hydrated) return;
 
     if (!mutate()) return;
 
@@ -273,6 +354,7 @@ export const conflictCopyStore = {
   clear(): Promise<void> {
     purgeEpoch += 1;
     hydrated = false;
+    requiresEncryption = false;
     memoryMap.clear();
     rebuildSnapshot();
     notifyListeners();

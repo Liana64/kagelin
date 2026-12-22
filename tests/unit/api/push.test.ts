@@ -47,6 +47,20 @@ vi.mock("@/lib/push", () => ({
   },
 }));
 
+vi.mock("@/lib/webdav/check-ssrf", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/webdav/check-ssrf")
+  >("@/lib/webdav/check-ssrf");
+  return {
+    ...actual,
+    assertSafePushEndpointResolved: vi.fn(async (rawUrl: string) => ({
+      url: actual.assertSafePushEndpoint(rawUrl),
+      pinnedIp: "93.184.216.34",
+      family: 4 as const,
+    })),
+  };
+});
+
 const mockEnforceRateLimit = vi.fn();
 
 vi.mock("@/lib/rate-limit", async () => {

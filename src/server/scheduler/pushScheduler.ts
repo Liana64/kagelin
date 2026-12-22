@@ -149,19 +149,24 @@ function getLocalParts(
  */
 function localMidnightToUtc(ymd: string, timeZone: string): Date {
   const [y, m, d] = ymd.split("-").map(Number);
-  const utcGuess = Date.UTC(y, m - 1, d, 0, 0, 0);
-  const partsAtGuess = getLocalParts(new Date(utcGuess), timeZone);
-  if (!partsAtGuess) return new Date(utcGuess);
-  const localAsUtc = Date.UTC(
-    partsAtGuess.year,
-    partsAtGuess.month - 1,
-    partsAtGuess.day,
-    partsAtGuess.hour,
-    partsAtGuess.minute,
-    partsAtGuess.second,
-  );
-  const offsetMs = localAsUtc - utcGuess;
-  return new Date(utcGuess - offsetMs);
+  const targetUtc = Date.UTC(y, m - 1, d, 0, 0, 0);
+  let estimate = targetUtc;
+  for (let i = 0; i < 2; i++) {
+    const parts = getLocalParts(new Date(estimate), timeZone);
+    if (!parts) return new Date(targetUtc);
+    const localAsUtc = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    );
+    const diff = localAsUtc - targetUtc;
+    if (diff === 0) break;
+    estimate -= diff;
+  }
+  return new Date(estimate);
 }
 
 function habitWindowUnsatisfied(
@@ -662,16 +667,26 @@ export function createPushScheduler(
     if (running) return;
     running = true;
     try {
+      const now = getNow();
+      const nowIso = now.toISOString();
+
       const hasSubs = db
         .prepare("SELECT 1 FROM push_subscriptions LIMIT 1")
         .get();
       if (!hasSubs && !pushTargetsRepo.hasEnabledPushTarget()) {
+        // Still prune expired sessions & old queue rows when push is disabled.
+        const cutoff = new Date(
+          now.getTime() - TERMINAL_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+        ).toISOString();
+        db.prepare(
+          `DELETE FROM notification_queue
+           WHERE status IN ('sent', 'failed', 'cancelled') AND created_at < ?`,
+        ).run(cutoff);
+        db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(nowIso);
         return;
       }
 
-      const now = getNow();
-      lastTickAt = now.toISOString();
-      const nowIso = lastTickAt;
+      lastTickAt = nowIso;
 
       enqueueDailyBriefings(db, now);
       enqueueDueHabitReminders(db, now);
@@ -718,127 +733,148 @@ export function createPushScheduler(
       }
 
       for (const row of dueRows) {
-        const subs = db
-          .prepare(
-            "SELECT id, endpoint, subscription FROM push_subscriptions WHERE user_id = ?",
-          )
-          .all(row.user_id) as unknown as SubRow[];
-        const storedTarget = pushTargetsRepo.getPushTarget(row.user_id);
-        const enabledTarget = storedTarget?.enabled ? storedTarget : null;
+        try {
+          const subs = db
+            .prepare(
+              "SELECT id, endpoint, subscription FROM push_subscriptions WHERE user_id = ?",
+            )
+            .all(row.user_id) as unknown as SubRow[];
+          const storedTarget = pushTargetsRepo.getPushTarget(row.user_id);
+          const enabledTarget = storedTarget?.enabled ? storedTarget : null;
 
-        if (subs.length === 0 && !enabledTarget) {
-          db.prepare(
-            "UPDATE notification_queue SET status = 'cancelled' WHERE id = ?",
-          ).run(row.id);
-          continue;
-        }
-
-        let totalSent = 0;
-        let lastErrorMessage: string | null = null;
-
-        if (subs.length > 0) {
-          const targets = subs.flatMap((sub) => {
-            try {
-              return [
-                {
-                  id: sub.id,
-                  endpoint: sub.endpoint,
-                  subscription: JSON.parse(
-                    sub.subscription,
-                  ) as webPush.PushSubscription,
-                },
-              ];
-            } catch {
-              return [];
-            }
-          });
-
-          const summary = await dispatchToSubscriptions(
-            targets,
-            row.payload,
-            dispatch,
-            {
-              timeoutMs,
-              onExpired: (target) => {
-                if (target.id) {
-                  db.prepare("DELETE FROM push_subscriptions WHERE id = ?").run(
-                    target.id,
-                  );
-                }
-              },
-            },
-          );
-          totalSent += summary.sentCount;
-          if (summary.lastErrorMessage) {
-            lastErrorMessage = summary.lastErrorMessage;
+          if (subs.length === 0 && !enabledTarget) {
+            db.prepare(
+              "UPDATE notification_queue SET status = 'cancelled' WHERE id = ?",
+            ).run(row.id);
+            continue;
           }
-        }
 
-        if (enabledTarget) {
-          const parsedPayload = parseJson<{
-            title?: string;
-            body?: string;
-            url?: string;
-            data?: Record<string, unknown>;
-          }>(row.payload, {});
-          const payloadUrl =
-            typeof parsedPayload.url === "string"
-              ? parsedPayload.url
-              : typeof parsedPayload.data?.url === "string"
-                ? parsedPayload.data.url
-                : "/";
+          let totalSent = 0;
+          let lastErrorMessage: string | null = null;
 
-          const extResult = await dispatchToExternalTarget(
-            enabledTarget,
-            {
-              event: row.type,
-              title: parsedPayload.title ?? "Kagelin",
-              body: parsedPayload.body ?? "",
-              url: payloadUrl,
-              data: parsedPayload.data ?? {},
-              timestamp: getNow().toISOString(),
-            },
-            {
-              fetchFn: externalPushFetch,
-              timeoutMs,
-            },
-          );
-
-          if (extResult.ok) {
-            totalSent += 1;
-            pushTargetsRepo.recordPushTargetResult(row.user_id, { ok: true });
-          } else {
-            const extError = extResult.error ?? "Push target delivery failed";
-            lastErrorMessage = extError;
-            pushTargetsRepo.recordPushTargetResult(row.user_id, {
-              ok: false,
-              error: extError,
+          if (subs.length > 0) {
+            const targets = subs.flatMap((sub) => {
+              try {
+                return [
+                  {
+                    id: sub.id,
+                    endpoint: sub.endpoint,
+                    subscription: JSON.parse(
+                      sub.subscription,
+                    ) as webPush.PushSubscription,
+                  },
+                ];
+              } catch {
+                return [];
+              }
             });
-          }
-        }
 
-        if (totalSent > 0) {
-          db.prepare(
-            "UPDATE notification_queue SET status = 'sent', sent_at = ? WHERE id = ?",
-          ).run(getNow().toISOString(), row.id);
-        } else {
-          const nextRetry = row.retry_count + 1;
-          if (nextRetry >= MAX_RETRIES) {
-            db.prepare(
-              `UPDATE notification_queue
-               SET status = 'failed', retry_count = ?, error_message = ?
-               WHERE id = ?`,
-            ).run(nextRetry, lastErrorMessage, row.id);
-          } else {
-            const nextAttempt = new Date(
-              getNow().getTime() + nextRetry * 60_000,
-            ).toISOString();
-            db.prepare(
-              `UPDATE notification_queue
-               SET status = 'pending', retry_count = ?, next_attempt_at = ?, error_message = ?
-               WHERE id = ?`,
-            ).run(nextRetry, nextAttempt, lastErrorMessage, row.id);
+            const summary = await dispatchToSubscriptions(
+              targets,
+              row.payload,
+              dispatch,
+              {
+                timeoutMs,
+                onExpired: (target) => {
+                  if (target.id) {
+                    db.prepare(
+                      "DELETE FROM push_subscriptions WHERE id = ?",
+                    ).run(target.id);
+                  }
+                },
+              },
+            );
+            totalSent += summary.sentCount;
+            if (summary.lastErrorMessage) {
+              lastErrorMessage = summary.lastErrorMessage;
+            }
           }
+
+          if (enabledTarget) {
+            const parsedPayload = parseJson<{
+              title?: string;
+              body?: string;
+              url?: string;
+              data?: Record<string, unknown>;
+            }>(row.payload, {});
+            const payloadUrl =
+              typeof parsedPayload.url === "string"
+                ? parsedPayload.url
+                : typeof parsedPayload.data?.url === "string"
+                  ? parsedPayload.data.url
+                  : "/";
+
+            const extResult = await dispatchToExternalTarget(
+              enabledTarget,
+              {
+                event: row.type,
+                title: parsedPayload.title ?? "Kagelin",
+                body: parsedPayload.body ?? "",
+                url: payloadUrl,
+                data: parsedPayload.data ?? {},
+                timestamp: getNow().toISOString(),
+              },
+              {
+                fetchFn: externalPushFetch,
+                timeoutMs,
+              },
+            );
+
+            if (extResult.ok) {
+              totalSent += 1;
+              pushTargetsRepo.recordPushTargetResult(row.user_id, { ok: true });
+            } else {
+              const extError = extResult.error ?? "Push target delivery failed";
+              lastErrorMessage = extError;
+              pushTargetsRepo.recordPushTargetResult(row.user_id, {
+                ok: false,
+                error: extError,
+              });
+            }
+          }
+
+          if (totalSent > 0) {
+            db.prepare(
+              "UPDATE notification_queue SET status = 'sent', sent_at = ? WHERE id = ?",
+            ).run(getNow().toISOString(), row.id);
+          } else {
+            const nextRetry = row.retry_count + 1;
+            if (nextRetry >= MAX_RETRIES) {
+              db.prepare(
+                `UPDATE notification_queue
+                 SET status = 'failed', retry_count = ?, error_message = ?
+                 WHERE id = ?`,
+              ).run(nextRetry, lastErrorMessage, row.id);
+            } else {
+              const nextAttempt = new Date(
+                getNow().getTime() + nextRetry * 60_000,
+              ).toISOString();
+              db.prepare(
+                `UPDATE notification_queue
+                 SET status = 'pending', retry_count = ?, next_attempt_at = ?, error_message = ?
+                 WHERE id = ?`,
+              ).run(nextRetry, nextAttempt, lastErrorMessage, row.id);
+            }
+          }
+        } catch (rowErr) {
+          const msg = rowErr instanceof Error ? rowErr.message : String(rowErr);
+          const nextRetry = row.retry_count + 1;
+          db.prepare(
+            nextRetry >= MAX_RETRIES
+              ? `UPDATE notification_queue SET status = 'failed', retry_count = ?, error_message = ?, claimed_at = NULL WHERE id = ?`
+              : `UPDATE notification_queue SET status = 'pending', retry_count = ?, next_attempt_at = ?, error_message = ?, claimed_at = NULL WHERE id = ?`,
+          ).run(
+            ...(nextRetry >= MAX_RETRIES
+              ? [nextRetry, msg, row.id]
+              : [
+                  nextRetry,
+                  new Date(
+                    getNow().getTime() + nextRetry * 60_000,
+                  ).toISOString(),
+                  msg,
+                  row.id,
+                ]),
+          );
         }
       }
 

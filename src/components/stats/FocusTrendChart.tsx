@@ -2,16 +2,6 @@
 
 import { useMemo, useState, useRef, useEffect } from "react";
 import { Card } from "@/components/ui/card";
-import {
-  ComposedChart,
-  Area,
-  Line,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 import { cn } from "@/lib/utils";
 import { computeTickInterval } from "@/lib/utils/chart-ticks";
 import {
@@ -25,37 +15,21 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { LineChart as LineChartIcon } from "lucide-react";
 import type { StatsPeriod } from "@/lib/types/stats";
 import { AnimatedNumber } from "@/components/ui/animated-number";
+import {
+  buildAreaPath,
+  buildMonotonePath,
+  computeNiceScale,
+  resolveIndexFromClientX,
+  useChartWidth,
+  xForIndex,
+  yForValue,
+} from "@/components/ui/svg-chart";
 
-interface FocusTrendTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    name?: string;
-    value?: number;
-    dataKey?: string | number;
-    color?: string;
-    payload?: AggregatedTrendPoint;
-  }>;
-  label?: string;
-}
-
-function FocusTrendTooltip({ active, payload }: FocusTrendTooltipProps) {
-  if (!active || !payload || !payload.length) return null;
-  const point = payload[0]?.payload;
-  const tooltipLabel = point?.tooltipLabel;
-  const hours =
-    point?.hours ??
-    (payload.find((p) => p.dataKey === "hours")?.value as number | undefined) ??
-    0;
-  const tasks =
-    point?.tasksCompleted ??
-    (payload.find((p) => p.dataKey === "tasksCompleted")?.value as
-      number | undefined) ??
-    0;
-
+function FocusTrendTooltip({ point }: { point: AggregatedTrendPoint }) {
   return (
     <div className="rounded-lg border border-border-strong bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm">
       <div className="mb-1.5 font-mono text-[11px] text-muted-foreground">
-        {tooltipLabel}
+        {point.tooltipLabel}
       </div>
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-4">
@@ -64,7 +38,7 @@ function FocusTrendTooltip({ active, payload }: FocusTrendTooltipProps) {
             <span className="text-muted-foreground">Focus hours</span>
           </div>
           <span className="font-mono font-medium tabular-nums text-foreground">
-            {hours}h
+            {point.hours}h
           </span>
         </div>
         <div className="flex items-center justify-between gap-4">
@@ -73,7 +47,7 @@ function FocusTrendTooltip({ active, payload }: FocusTrendTooltipProps) {
             <span className="text-muted-foreground">Tasks completed</span>
           </div>
           <span className="font-mono font-medium tabular-nums text-foreground">
-            {tasks}
+            {point.tasksCompleted}
           </span>
         </div>
       </div>
@@ -97,10 +71,12 @@ export function FocusTrendChart({
   const hasData = data.some((d) => d.hours > 0 || d.tasksCompleted > 0);
   const isMobile = useIsMobile();
   const { trigger } = useHaptic();
+  const { ref: containerRef, width } = useChartWidth(600);
 
-  const [activePoint, setActivePoint] = useState<AggregatedTrendPoint | null>(
-    null,
-  );
+  const [activeSelection, setActiveSelection] = useState<{
+    period: StatsPeriod;
+    date: string;
+  } | null>(null);
   const revertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearRevertTimer = () => {
@@ -117,29 +93,115 @@ export function FocusTrendChart({
     [data, period],
   );
 
-  // Avoid an unreadable tick per bucket once the range grows.
-  // Mobile has roughly half the plot width, so target half as many labels.
+  const activeIndex = useMemo(() => {
+    if (!activeSelection || activeSelection.period !== period) return -1;
+    return chartData.findIndex((d) => d.date === activeSelection.date);
+  }, [activeSelection, period, chartData]);
+
+  const activePoint = activeIndex >= 0 ? chartData[activeIndex] : null;
+
   const tickInterval = computeTickInterval(chartData.length, isMobile ? 4 : 8);
 
-  const handleChartMove = (state: { activeTooltipIndex?: unknown }) => {
-    if (typeof state?.activeTooltipIndex === "number") {
-      const point = chartData[state.activeTooltipIndex];
-      if (point && point.date !== activePoint?.date) {
-        clearRevertTimer();
-        setActivePoint(point);
-        if (isMobile) {
-          trigger("tick");
-        }
+  const height = isMobile ? 230 : 200;
+  const padTop = 12;
+  const padBottom = 26;
+  const padLeft = isMobile ? 30 : 38;
+  const padRight = isMobile ? 24 : 30;
+  const plotWidth = Math.max(1, width - padLeft - padRight);
+  const plotHeight = Math.max(1, height - padTop - padBottom);
+  const baselineY = padTop + plotHeight;
+
+  const hoursScale = useMemo(
+    () =>
+      computeNiceScale(
+        chartData.reduce((m, d) => Math.max(m, d.hours), 0),
+        { tickCount: 4 },
+      ),
+    [chartData],
+  );
+
+  const tasksScale = useMemo(
+    () =>
+      computeNiceScale(
+        chartData.reduce((m, d) => Math.max(m, d.tasksCompleted), 0),
+        { integerOnly: true, tickCount: 4 },
+      ),
+    [chartData],
+  );
+
+  const hoursPoints = useMemo(
+    () =>
+      chartData.map((d, i) => ({
+        x: xForIndex(i, chartData.length, padLeft, plotWidth),
+        y: yForValue(d.hours, hoursScale.max, padTop, plotHeight),
+      })),
+    [chartData, padLeft, plotWidth, hoursScale.max, padTop, plotHeight],
+  );
+
+  const tasksPoints = useMemo(
+    () =>
+      chartData.map((d, i) => ({
+        x: xForIndex(i, chartData.length, padLeft, plotWidth),
+        y: yForValue(d.tasksCompleted, tasksScale.max, padTop, plotHeight),
+      })),
+    [chartData, padLeft, plotWidth, tasksScale.max, padTop, plotHeight],
+  );
+
+  const areaPath = useMemo(
+    () => buildAreaPath(hoursPoints, baselineY),
+    [hoursPoints, baselineY],
+  );
+  const hoursLinePath = useMemo(
+    () => buildMonotonePath(hoursPoints),
+    [hoursPoints],
+  );
+  const tasksLinePath = useMemo(
+    () => buildMonotonePath(tasksPoints),
+    [tasksPoints],
+  );
+
+  const selectByClientX = (clientX: number, svg: SVGSVGElement) => {
+    const idx = resolveIndexFromClientX(
+      clientX,
+      svg,
+      width,
+      padLeft,
+      plotWidth,
+      chartData.length,
+    );
+    const point = chartData[idx];
+    if (point && point.date !== activePoint?.date) {
+      clearRevertTimer();
+      setActiveSelection({ period, date: point.date });
+      if (isMobile) {
+        trigger("tick");
       }
     }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    selectByClientX(e.clientX, e.currentTarget);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<SVGSVGElement>) => {
+    const touch = e.touches[0] ?? e.changedTouches[0];
+    selectByClientX(touch ? touch.clientX : 0, e.currentTarget);
   };
 
   const handleChartLeave = () => {
     clearRevertTimer();
     revertTimerRef.current = setTimeout(() => {
-      setActivePoint(null);
+      setActiveSelection(null);
     }, 1500);
   };
+
+  const activeX = activeIndex >= 0 ? hoursPoints[activeIndex]?.x : null;
+  const activeHoursY = activeIndex >= 0 ? hoursPoints[activeIndex]?.y : null;
+  const activeTasksY = activeIndex >= 0 ? tasksPoints[activeIndex]?.y : null;
+  const tooltipLeftPct =
+    activeX != null && width > 0
+      ? Math.max(14, Math.min(86, (activeX / width) * 100))
+      : 50;
 
   return (
     <Card className={cn("p-4 sm:p-6 border-border", className)}>
@@ -203,7 +265,10 @@ export function FocusTrendChart({
             className="py-8 gap-3"
           />
         ) : (
-          <div className="w-full min-w-0 overflow-hidden">
+          <div
+            ref={containerRef}
+            className="relative w-full min-w-0 overflow-hidden"
+          >
             <div className="sr-only">
               <table className="sr-only">
                 <caption className="sr-only">
@@ -228,137 +293,176 @@ export function FocusTrendChart({
               </table>
             </div>
 
-            <ResponsiveContainer width="100%" height={isMobile ? 230 : 200}>
-              <ComposedChart
-                data={chartData}
-                margin={{
-                  top: 12,
-                  right: 0,
-                  bottom: 0,
-                  left: isMobile ? -6 : 0,
-                }}
-                onMouseMove={handleChartMove}
-                onTouchMove={handleChartMove}
-                onMouseLeave={handleChartLeave}
-                onTouchEnd={handleChartLeave}
+            {!isMobile && activePoint && (
+              <div
+                className="pointer-events-none absolute top-1 z-10 -translate-x-1/2"
+                style={{ left: `${tooltipLeftPct}%` }}
               >
-                <defs>
-                  <linearGradient
-                    id="focusGradient"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
+                <FocusTrendTooltip point={activePoint} />
+              </div>
+            )}
+
+            <svg
+              data-testid="composed-chart"
+              aria-hidden="true"
+              width="100%"
+              height={height}
+              viewBox={`0 0 ${width} ${height}`}
+              className="block select-none touch-pan-y"
+              onMouseMove={handleMouseMove}
+              onTouchStart={handleTouchMove}
+              onTouchMove={handleTouchMove}
+              onMouseLeave={handleChartLeave}
+              onTouchEnd={handleChartLeave}
+            >
+              <defs>
+                <linearGradient id="focusGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop
+                    offset="0%"
+                    stopColor="hsl(var(--brand))"
+                    stopOpacity={0.12}
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor="hsl(var(--brand))"
+                    stopOpacity={0}
+                  />
+                </linearGradient>
+              </defs>
+
+              {hoursScale.ticks.map((tick) => {
+                const y = yForValue(tick, hoursScale.max, padTop, plotHeight);
+                return (
+                  <g key={`h-${tick}`}>
+                    <line
+                      x1={padLeft}
+                      x2={width - padRight}
+                      y1={y}
+                      y2={y}
+                      stroke="hsl(var(--border))"
+                      strokeDasharray="3 3"
+                    />
+                    <text
+                      x={padLeft - 6}
+                      y={y + 3}
+                      textAnchor="end"
+                      fill="hsl(var(--muted-foreground))"
+                      fontSize={11}
+                      style={{
+                        fontFamily: "var(--font-mono)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {tick}h
+                    </text>
+                  </g>
+                );
+              })}
+
+              {tasksScale.ticks.map((tick) => {
+                const y = yForValue(tick, tasksScale.max, padTop, plotHeight);
+                return (
+                  <text
+                    key={`t-${tick}`}
+                    x={width - padRight + 6}
+                    y={y + 3}
+                    textAnchor="start"
+                    fill="hsl(var(--muted-foreground))"
+                    fontSize={11}
+                    style={{
+                      fontFamily: "var(--font-mono)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
                   >
-                    <stop
-                      offset="0%"
-                      stopColor="hsl(var(--brand))"
-                      stopOpacity={0.12}
+                    {tick}
+                  </text>
+                );
+              })}
+
+              {chartData.map((d, i) => {
+                if (i % (tickInterval + 1) !== 0) return null;
+                const x = xForIndex(i, chartData.length, padLeft, plotWidth);
+                return (
+                  <text
+                    key={d.date}
+                    x={x}
+                    y={height - 6}
+                    textAnchor="middle"
+                    fill="hsl(var(--muted-foreground))"
+                    fontSize={11}
+                    style={{
+                      fontFamily: "var(--font-mono)",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {d.label}
+                  </text>
+                );
+              })}
+
+              <path
+                data-testid="area-fill"
+                data-fill="url(#focusGradient)"
+                data-yaxis="hours"
+                d={areaPath}
+                fill="url(#focusGradient)"
+                stroke="none"
+              />
+              <path
+                data-testid="line-hours"
+                data-stroke="hsl(var(--brand))"
+                data-yaxis="hours"
+                d={hoursLinePath}
+                fill="none"
+                stroke="hsl(var(--brand))"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+              />
+              <path
+                data-testid="line-tasksCompleted"
+                data-stroke="hsl(var(--muted-foreground))"
+                data-yaxis="tasks"
+                data-dashed="4 4"
+                d={tasksLinePath}
+                fill="none"
+                stroke="hsl(var(--muted-foreground))"
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                strokeLinecap="round"
+              />
+
+              {activeX != null &&
+                activeHoursY != null &&
+                activeTasksY != null && (
+                  <g pointerEvents="none">
+                    <line
+                      x1={activeX}
+                      x2={activeX}
+                      y1={padTop}
+                      y2={baselineY}
+                      stroke="hsl(var(--border))"
+                      strokeWidth={1}
+                      strokeDasharray="2 2"
                     />
-                    <stop
-                      offset="100%"
-                      stopColor="hsl(var(--brand))"
-                      stopOpacity={0}
+                    <circle
+                      cx={activeX}
+                      cy={activeTasksY}
+                      r={5}
+                      fill="hsl(var(--muted-foreground))"
+                      stroke="hsl(var(--card))"
+                      strokeWidth={2}
                     />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  vertical={false}
-                  stroke="hsl(var(--border))"
-                  strokeDasharray="3 3"
-                />
-                <XAxis
-                  dataKey="label"
-                  stroke="hsl(var(--muted-foreground))"
-                  tickLine={false}
-                  axisLine={false}
-                  interval={tickInterval}
-                  tickMargin={10}
-                  tick={{
-                    fill: "hsl(var(--muted-foreground))",
-                    fontSize: 11,
-                    fontFamily: "var(--font-mono)",
-                    style: { fontVariantNumeric: "tabular-nums" },
-                  }}
-                />
-                <YAxis
-                  yAxisId="hours"
-                  width={isMobile ? 28 : 36}
-                  stroke="hsl(var(--muted-foreground))"
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(value) => `${value}h`}
-                  tick={{
-                    fill: "hsl(var(--muted-foreground))",
-                    fontSize: 11,
-                    fontFamily: "var(--font-mono)",
-                    style: { fontVariantNumeric: "tabular-nums" },
-                  }}
-                />
-                <YAxis
-                  yAxisId="tasks"
-                  orientation="right"
-                  width={isMobile ? 22 : 28}
-                  stroke="hsl(var(--muted-foreground))"
-                  tickLine={false}
-                  axisLine={false}
-                  allowDecimals={false}
-                  tick={{
-                    fill: "hsl(var(--muted-foreground))",
-                    fontSize: 11,
-                    fontFamily: "var(--font-mono)",
-                    style: { fontVariantNumeric: "tabular-nums" },
-                  }}
-                />
-                <Tooltip
-                  cursor={{
-                    stroke: "hsl(var(--border))",
-                    strokeWidth: 1,
-                    strokeDasharray: "2 2",
-                  }}
-                  content={isMobile ? () => null : <FocusTrendTooltip />}
-                />
-                <Area
-                  yAxisId="hours"
-                  type="monotone"
-                  dataKey="hours"
-                  fill="url(#focusGradient)"
-                  stroke="none"
-                  isAnimationActive={false}
-                  tooltipType="none"
-                  legendType="none"
-                />
-                <Line
-                  yAxisId="hours"
-                  type="monotone"
-                  dataKey="hours"
-                  stroke="hsl(var(--brand))"
-                  strokeWidth={2.5}
-                  dot={false}
-                  activeDot={{
-                    r: 5,
-                    stroke: "hsl(var(--card))",
-                    strokeWidth: 2,
-                  }}
-                  isAnimationActive={false}
-                />
-                <Line
-                  yAxisId="tasks"
-                  type="monotone"
-                  dataKey="tasksCompleted"
-                  stroke="hsl(var(--muted-foreground))"
-                  strokeWidth={2}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  activeDot={{
-                    r: 5,
-                    stroke: "hsl(var(--card))",
-                    strokeWidth: 2,
-                  }}
-                  isAnimationActive={false}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
+                    <circle
+                      cx={activeX}
+                      cy={activeHoursY}
+                      r={5}
+                      fill="hsl(var(--brand))"
+                      stroke="hsl(var(--card))"
+                      strokeWidth={2}
+                    />
+                  </g>
+                )}
+            </svg>
           </div>
         )}
       </div>

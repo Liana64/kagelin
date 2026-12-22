@@ -581,7 +581,13 @@ describe("wrapSupabaseClient — sealing writes row-bound", () => {
   const userId = "user-1";
   const writes: Record<string, Row> = {
     tasks: { id: "r1", content: "Buy milk", description: "2%" },
-    habits: { id: "r1", name: "Run", description: "Daily", question: "Ran?" },
+    habits: {
+      id: "r1",
+      name: "Run",
+      description: "Daily",
+      question: "Ran?",
+      unit: "km",
+    },
     projects: { id: "r1", name: "Home" },
     labels: { id: "r1", name: "Health" },
     calendar_events: {

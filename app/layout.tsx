@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
@@ -7,6 +8,7 @@ import { TimerProvider } from "@/components/TimerProvider";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { MotionProvider } from "@/components/providers/MotionProvider";
 import AppShell from "@/components/layout/AppShell";
+import { CSP_NONCE_HEADER } from "@/lib/security/csp";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -45,11 +47,19 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+const isStaticExport =
+  process.env.NEXT_PUBLIC_DEPLOYMENT_MODE === "self-hosted" ||
+  process.env.NEXT_PUBLIC_IS_CAPACITOR === "true";
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = isStaticExport
+    ? undefined
+    : ((await headers()).get(CSP_NONCE_HEADER) ?? undefined);
+
   return (
     <html
       lang="en"
@@ -58,6 +68,7 @@ export default function RootLayout({
     >
       <head>
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
@@ -84,6 +95,7 @@ export default function RootLayout({
           defaultTheme="system"
           enableSystem
           disableTransitionOnChange
+          nonce={nonce}
         >
           <QueryProvider>
             <AuthProvider>

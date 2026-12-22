@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { format } from "date-fns";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CreateHabitSchema, type CreateHabitInput } from "@/lib/schemas/habit";
@@ -126,7 +127,7 @@ export function useHabitEditorForm({
       icon: data.icon,
       start_date:
         data.start_date instanceof Date
-          ? data.start_date.toISOString().split("T")[0]
+          ? format(data.start_date, "yyyy-MM-dd")
           : data.start_date,
       habit_type: data.habit_type,
       frequency_count: data.frequency_count,

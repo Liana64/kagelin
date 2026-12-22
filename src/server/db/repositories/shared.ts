@@ -37,19 +37,23 @@ const txDepth = new WeakMap<DatabaseSync, number>();
 
 export function withImmediateTx<T>(db: DatabaseSync, fn: () => T): T {
   const depth = txDepth.get(db) ?? 0;
-  txDepth.set(db, depth + 1);
   const savepoint = depth > 0 ? `sp_${depth}` : null;
   db.exec(savepoint ? `SAVEPOINT ${savepoint}` : "BEGIN IMMEDIATE");
+  txDepth.set(db, depth + 1);
   try {
     const result = fn();
     db.exec(savepoint ? `RELEASE SAVEPOINT ${savepoint}` : "COMMIT");
     return result;
   } catch (error) {
-    db.exec(
-      savepoint
-        ? `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`
-        : "ROLLBACK",
-    );
+    try {
+      db.exec(
+        savepoint
+          ? `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`
+          : "ROLLBACK",
+      );
+    } catch {
+      // Preserve original error if SQLite already rolled back.
+    }
     throw error;
   } finally {
     if (depth === 0) {

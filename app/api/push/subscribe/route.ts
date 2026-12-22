@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import {
-  assertSafePushEndpoint,
+  assertSafePushEndpointResolved,
   SsrfBlockedError,
 } from "@/lib/webdav/check-ssrf";
 import { NextResponse } from "next/server";
@@ -16,9 +16,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { subscription } = await request.json();
+    let parsedBody: { subscription?: unknown };
+    try {
+      parsedBody = (await request.json()) as { subscription?: unknown };
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    const subscription = parsedBody?.subscription as
+      { endpoint?: unknown } | undefined;
 
-    if (!subscription) {
+    if (!subscription || typeof subscription !== "object") {
       return NextResponse.json(
         { error: "Subscription is required" },
         { status: 400 },
@@ -34,7 +41,7 @@ export async function POST(request: Request) {
     }
 
     try {
-      assertSafePushEndpoint(endpoint);
+      await assertSafePushEndpointResolved(endpoint);
     } catch (err) {
       if (err instanceof SsrfBlockedError) {
         return NextResponse.json({ error: err.message }, { status: 400 });

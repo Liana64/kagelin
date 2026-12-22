@@ -108,31 +108,35 @@ function dateToZonedIcalTime(
     return utcTime.convertToZone(knownZone);
   }
 
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tzid,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-  const parts = Object.fromEntries(
-    formatter.formatToParts(date).map((p) => [p.type, p.value]),
-  );
-  return new ICAL.Time(
-    {
-      year: Number(parts.year),
-      month: Number(parts.month),
-      day: Number(parts.day),
-      hour: Number(parts.hour === "24" ? "0" : parts.hour),
-      minute: Number(parts.minute),
-      second: Number(parts.second),
-      isDate: false,
-    },
-    ICAL.Timezone.localTimezone,
-  );
+  try {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tzid,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+    const parts = Object.fromEntries(
+      formatter.formatToParts(date).map((p) => [p.type, p.value]),
+    );
+    return new ICAL.Time(
+      {
+        year: Number(parts.year),
+        month: Number(parts.month),
+        day: Number(parts.day),
+        hour: Number(parts.hour === "24" ? "0" : parts.hour),
+        minute: Number(parts.minute),
+        second: Number(parts.second),
+        isDate: false,
+      },
+      ICAL.Timezone.localTimezone,
+    );
+  } catch {
+    return ICAL.Time.fromJSDate(date, true);
+  }
 }
 
 function setDateOrDateTimeProp(
@@ -172,7 +176,11 @@ function setDateOrDateTimeProp(
     const zonedTime = dateToZonedIcalTime(parsedDate, tzid, tzMap);
     const prop = comp.updatePropertyWithValue(propName, zonedTime);
     prop.removeParameter("value");
-    prop.setParameter("tzid", tzid);
+    if (zonedTime.zone === ICAL.Timezone.utcTimezone) {
+      prop.removeParameter("tzid");
+    } else {
+      prop.setParameter("tzid", tzid);
+    }
     return;
   }
 
@@ -208,6 +216,8 @@ export function patchVEventIcs(
   setOptionalTextProp(item, "location", patch.location);
 
   const allDay = patch.allDay ?? false;
+  // RFC 5545 §3.6.1: DTEND and DURATION are mutually exclusive on VEVENT.
+  item.removeProperty("duration");
   setDateOrDateTimeProp(item, "dtstart", patch.startTime, allDay, tzMap);
   setDateOrDateTimeProp(item, "dtend", patch.endTime, allDay, tzMap);
 

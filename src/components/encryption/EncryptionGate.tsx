@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { QueryClientContext, useIsRestoring } from "@tanstack/react-query";
 import { CloudOff } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { conflictCopyStore } from "@/lib/sync/conflict-copies";
 import { restoreAndResumeParkedQueue } from "@/lib/sync/parked-queue";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,7 @@ export function EncryptionGate({ children }: { children: React.ReactNode }) {
     restoredForUserRef.current = userId;
 
     let cancelled = false;
+    void conflictCopyStore.hydrate();
     void restoreAndResumeParkedQueue(queryClient, userId, {
       isCancelled: () => cancelled,
     });

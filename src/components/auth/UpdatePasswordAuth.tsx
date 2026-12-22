@@ -41,8 +41,11 @@ export function UpdatePasswordAuth() {
       if (updateError) {
         setError(updateError.message || "Failed to update password");
       } else {
-        // Not awaited: the UI tolerates `user` clearing, and waiting adds latency.
-        void signOut().catch((err) => recordDiagnosticError(err));
+        try {
+          await signOut();
+        } catch (err) {
+          void recordDiagnosticError(err);
+        }
         setUpdated(true);
       }
     } catch (err) {

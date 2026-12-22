@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/api/require-user";
 import { webpush } from "@/lib/push";
-import { assertSafePushEndpoint } from "@/lib/webdav/check-ssrf";
+import { assertSafePushEndpointResolved } from "@/lib/webdav/check-ssrf";
 import { NextResponse } from "next/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -17,7 +17,26 @@ export async function POST(request: Request) {
       throw new Error("VAPID configuration missing");
     }
 
-    const { endpoint, title, body, data } = await request.json();
+    let parsedBody: {
+      endpoint?: unknown;
+      title?: unknown;
+      body?: unknown;
+      data?: unknown;
+    };
+    try {
+      parsedBody = (await request.json()) as typeof parsedBody;
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    const endpoint =
+      typeof parsedBody?.endpoint === "string"
+        ? parsedBody.endpoint
+        : undefined;
+    const title =
+      typeof parsedBody?.title === "string" ? parsedBody.title : undefined;
+    const body =
+      typeof parsedBody?.body === "string" ? parsedBody.body : undefined;
+    const data = parsedBody?.data;
 
     // eslint-disable-next-line local/no-unbounded-supabase-select -- one row per device for this user
     let subscriptionsQuery = supabase
@@ -60,7 +79,7 @@ export async function POST(request: Request) {
           failedCount++;
           continue;
         }
-        assertSafePushEndpoint(subObj.endpoint);
+        await assertSafePushEndpointResolved(subObj.endpoint);
         await webpush.sendNotification(
           subObj as unknown as webpush.PushSubscription,
           payload,

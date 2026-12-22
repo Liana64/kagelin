@@ -23,7 +23,10 @@ let sqlJsPromise: ReturnType<typeof initSqlJs> | undefined;
 // Served from public/ rather than a CDN so import works offline and in the PWA.
 export function loadSqlJs(wasmPath = "/sql-wasm.wasm") {
   if (!sqlJsPromise) {
-    sqlJsPromise = initSqlJs({ locateFile: () => wasmPath });
+    sqlJsPromise = initSqlJs({ locateFile: () => wasmPath }).catch((err) => {
+      sqlJsPromise = undefined;
+      throw err;
+    });
   }
   return sqlJsPromise;
 }
@@ -42,25 +45,31 @@ export async function parseUhabitsFile(
   const SQL = await loadSqlJs(wasmPath);
   const db = new SQL.Database(new Uint8Array(await file.arrayBuffer()));
 
-  const habitsResult = db.exec("SELECT * FROM habits");
-  const repetitionsResult = db.exec("SELECT * FROM Repetitions");
+  try {
+    const habitsResult = db.exec("SELECT * FROM habits");
+    const repetitionsResult = db.exec("SELECT * FROM Repetitions");
 
-  if (!habitsResult.length) {
-    return { habits: [], entries: [], source: { habits: [], repetitions: [] } };
+    if (!habitsResult.length) {
+      return {
+        habits: [],
+        entries: [],
+        source: { habits: [], repetitions: [] },
+      };
+    }
+
+    const habitsData = resultToObjects(habitsResult[0]);
+    const repetitionsData = repetitionsResult.length
+      ? resultToObjects(repetitionsResult[0])
+      : [];
+
+    // Raw parse, kept verbatim for round-trip export (ADR 0006).
+    return {
+      ...mapUhabitsToKanso(habitsData, repetitionsData),
+      source: { habits: habitsData, repetitions: repetitionsData },
+    };
+  } finally {
+    db.close();
   }
-
-  const habitsData = resultToObjects(habitsResult[0]);
-  const repetitionsData = repetitionsResult.length
-    ? resultToObjects(repetitionsResult[0])
-    : [];
-
-  db.close();
-
-  // Raw parse, kept verbatim for round-trip export (ADR 0006).
-  return {
-    ...mapUhabitsToKanso(habitsData, repetitionsData),
-    source: { habits: habitsData, repetitions: repetitionsData },
-  };
 }
 
 function resultToObjects(result: {

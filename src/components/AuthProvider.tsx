@@ -162,6 +162,8 @@ export function AuthProvider({
       void conflictCopyStore.hydrate();
     };
 
+    let sessionSeq = 0;
+
     const applyNoRealSession = ({
       allowInitialGuest = false,
       isStartup = false,
@@ -169,6 +171,7 @@ export function AuthProvider({
       setOfflineSessionUnverified(false);
       if ((allowInitialGuest && initialIsGuest) || hasGuestFlag()) {
         setGuestFlag();
+        setSession(null);
         setUser(makeGuestUser());
         setIsGuestMode(true);
       } else {
@@ -178,7 +181,7 @@ export function AuthProvider({
             recordDiagnosticError(err),
           );
         }
-        if (lastRealUserIdRef.current) {
+        if (lastRealUserIdRef.current || getLastSessionUserId()) {
           resetTelemetryConsent();
           clearTelemetryQueue();
         }
@@ -193,16 +196,17 @@ export function AuthProvider({
     const auth = getDataAdapter().auth;
 
     const checkSession = async ({ isStartup = true } = {}) => {
+      const mySeq = ++sessionSeq;
       try {
         const currentSession = await auth.getSession();
-        if (cancelled) return;
+        if (cancelled || mySeq !== sessionSeq) return;
         if (currentSession) {
           await applyRealSession(currentSession as unknown as Session);
         } else {
           applyNoRealSession({ allowInitialGuest: true, isStartup });
         }
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || mySeq !== sessionSeq) return;
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           setOfflineSessionUnverified(true);
         } else {
@@ -210,7 +214,7 @@ export function AuthProvider({
           applyNoRealSession({ allowInitialGuest: true, isStartup });
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && mySeq === sessionSeq) {
           setLoading(false);
         }
       }
@@ -228,9 +232,10 @@ export function AuthProvider({
       // getSession() above already resolved this snapshot.
       if (event === "INITIAL_SESSION") return;
 
+      const mySeq = ++sessionSeq;
       if (currentSession) {
         void applyRealSession(currentSession as unknown as Session).then(() => {
-          if (!cancelled) setLoading(false);
+          if (!cancelled && mySeq === sessionSeq) setLoading(false);
         });
       } else {
         applyNoRealSession();

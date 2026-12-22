@@ -155,13 +155,11 @@ export async function executeGoogleTasksImport(
 
       if (subtasks.length > 0) {
         const subtaskInputs = subtasks.map((task) => {
-          const resolvedParent =
-            resolveParentId(
-              task.tempParentId,
-              rootIdByTempId,
-              project.parentRedirects,
-            ) ??
-            (task.parentId || undefined);
+          const resolvedParent = resolveParentId(
+            task.tempParentId,
+            rootIdByTempId,
+            project.parentRedirects,
+          );
 
           return {
             content: task.content,

@@ -169,6 +169,11 @@ export function HabitView(props: HabitViewProps) {
   };
 
   const frequencyLabel = (() => {
+    if (frequencyDays === 1) {
+      return frequencyCount === 1 ? "Daily" : `${frequencyCount}x / day`;
+    }
+    if (frequencyDays === 7) return `${frequencyCount}x / week`;
+    if (frequencyDays === 30) return `${frequencyCount}x / month`;
     if (frequencyDays) return `${frequencyCount}x / ${frequencyDays}d`;
     if (frequencyPeriod === "day" && frequencyCount === 1) return "Daily";
     if (frequencyPeriod === "week") return `${frequencyCount}x / week`;

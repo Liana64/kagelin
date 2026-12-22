@@ -1,4 +1,4 @@
-import { addDays, addWeeks, addMonths, addYears } from "date-fns";
+import { addDays, addWeeks, addMonths, addYears, parseISO } from "date-fns";
 
 export type RecurrenceFrequency = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 
@@ -28,7 +28,7 @@ export function calculateNextDueDate(
   if (mode === "strict" && originalDueDate) {
     baseDate =
       typeof originalDueDate === "string"
-        ? new Date(originalDueDate)
+        ? parseISO(originalDueDate)
         : originalDueDate;
   }
 
@@ -73,6 +73,11 @@ export function formatRecurrenceRule(rule: RecurrenceRule | null): string {
     }
   }
 
-  const unit = freq.toLowerCase().replace("ly", "");
-  return `Every ${interval} ${unit}s`;
+  const unitMap: Record<RecurrenceFrequency, string> = {
+    DAILY: "day",
+    WEEKLY: "week",
+    MONTHLY: "month",
+    YEARLY: "year",
+  };
+  return `Every ${interval} ${unitMap[freq]}s`;
 }

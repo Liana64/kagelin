@@ -38,6 +38,9 @@ interface ResponsiveDialogContentProps extends React.HTMLAttributes<HTMLDivEleme
   showClose?: boolean;
   children: React.ReactNode;
   onOpenAutoFocus?: (event: Event) => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  onPointerDownOutside?: (event: Event) => void;
+  onInteractOutside?: (event: Event) => void;
 }
 
 interface ResponsiveDialogHeaderProps extends React.HTMLAttributes<HTMLDivElement> {

@@ -346,22 +346,35 @@ export function createCalDavTransport(
         const responses = parseMultiStatus(xml);
         const items: CalDavObject[] = [];
         const deletedHrefs: string[] = [];
+        const missingDataHrefs: string[] = [];
 
         for (const item of responses) {
           const normalized = normalizeDavHref(item.href);
           if (item.status === 404) {
             deletedHrefs.push(normalized);
-          } else if (
-            item.status >= 200 &&
-            item.status < 300 &&
-            item.calendarData
-          ) {
-            items.push({
-              href: normalized,
-              etag: normalizeEtag(item.etag ?? ""),
-              ics: item.calendarData,
-            });
+          } else if (item.status >= 200 && item.status < 300) {
+            if (item.calendarData) {
+              items.push({
+                href: normalized,
+                etag: normalizeEtag(item.etag ?? ""),
+                ics: item.calendarData,
+              });
+            } else if (
+              normalized !== normalizeDavHref(collectionPath) &&
+              normalized.endsWith(".ics")
+            ) {
+              // RFC 6578 §3.2: servers may return href+etag only in sync-collection.
+              missingDataHrefs.push(normalized);
+            }
           }
+        }
+
+        if (missingDataHrefs.length > 0) {
+          const fetched = await multigetObjects(
+            collectionPath,
+            missingDataHrefs,
+          );
+          items.push(...fetched);
         }
 
         return {

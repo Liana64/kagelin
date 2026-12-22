@@ -223,9 +223,11 @@ async function fetchDiscoveryWithRedirects(
       response.headers.get("location")
     ) {
       if (hop === MAX_REDIRECT_HOPS) {
+        await response.body?.cancel().catch(() => {});
         throw new Error("Too many CalDAV discovery redirects");
       }
       const location = response.headers.get("location")!;
+      await response.body?.cancel().catch(() => {});
       const nextRaw = new URL(location, currentUrl).toString();
       const nextUrl = await validateAndResolveUrl(nextRaw, deps);
       const sameOrigin = nextUrl.origin === currentUrl.origin;
@@ -364,6 +366,7 @@ export async function handleCalDavConnect(
       );
     }
 
+    assertTrustedDiscoveryTarget(entryUrl, principalStep.finalUrl);
     entryUrl = principalStep.finalUrl;
     const principalXml = await readDiscoveryText(principalStep.response);
     const principalResponses = parseMultiStatus(principalXml);
@@ -405,6 +408,7 @@ export async function handleCalDavConnect(
         );
       }
 
+      assertTrustedDiscoveryTarget(principalUrl, homeStep.finalUrl);
       const homeXml = await readDiscoveryText(homeStep.response);
       const homeResponses = parseMultiStatus(homeXml);
       const homeHref = homeResponses.find(
@@ -446,6 +450,7 @@ export async function handleCalDavConnect(
       );
     }
 
+    assertTrustedDiscoveryTarget(homeUrl, collectionsStep.finalUrl);
     const canonicalOrigin = collectionsStep.finalUrl.origin;
     const calendarHomePath = ensureTrailingSlash(
       normalizeDavHref(collectionsStep.finalUrl.pathname, canonicalOrigin),
@@ -579,6 +584,7 @@ export async function handleCalDavUpdateCredentials(
       { allowPrivateIps: deps.allowPrivateIps },
     );
 
+    await verifyRes.body?.cancel().catch(() => {});
     if (verifyRes.status === 401 || verifyRes.status === 403) {
       return jsonError(401, "AUTH_FAILED", "CalDAV authentication failed");
     }
@@ -807,9 +813,14 @@ export async function handleCalDavProxy(
     "/" + pathSegments.join("/") + (trailingSlash ? "/" : "");
   const targetUrl = new URL(reconstructedPath, cred.canonical_origin);
 
+  const normalizedTargetPath =
+    targetUrl.pathname === cred.calendar_home_url.replace(/\/$/, "")
+      ? cred.calendar_home_url
+      : targetUrl.pathname;
+
   if (
     targetUrl.origin !== cred.canonical_origin ||
-    !targetUrl.pathname.startsWith(cred.calendar_home_url)
+    !normalizedTargetPath.startsWith(cred.calendar_home_url)
   ) {
     return jsonError(
       403,

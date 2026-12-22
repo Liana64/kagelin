@@ -178,7 +178,7 @@ export function useMigrationStrategy() {
             const id =
               project.is_inbox && existingInbox?.id
                 ? existingInbox.id
-                : await deriveMigrationId(`project:${project.id}`);
+                : await deriveMigrationId(`project:${project.id}`, user.id);
             projectIdMap.set(project.id, id);
             return {
               id,
@@ -201,7 +201,8 @@ export function useMigrationStrategy() {
           guestData.habits.map(async (habit) => {
             const existing = existingHabits?.find((h) => h.name === habit.name);
             const id =
-              existing?.id ?? (await deriveMigrationId(`habit:${habit.id}`));
+              existing?.id ??
+              (await deriveMigrationId(`habit:${habit.id}`, user.id));
             habitIdMap.set(habit.id, id);
             return {
               id,
@@ -234,14 +235,14 @@ export function useMigrationStrategy() {
       if (guestData.tasks && guestData.tasks.length > 0) {
         const rows = await Promise.all(
           guestData.tasks.map(async (t) => {
-            const id = await deriveMigrationId(`task:${t.id}`);
+            const id = await deriveMigrationId(`task:${t.id}`, user.id);
             taskIdMap.set(t.id, id);
             return {
               id,
               user_id: user.id,
               project_id: t.project_id
                 ? (projectIdMap.get(t.project_id) ??
-                  (await deriveMigrationId(`project:${t.project_id}`)))
+                  (await deriveMigrationId(`project:${t.project_id}`, user.id)))
                 : null,
               content: t.content,
               description: t.description,
@@ -269,10 +270,10 @@ export function useMigrationStrategy() {
             if (!st.parent_id) return;
             const newTaskId =
               taskIdMap.get(st.id) ??
-              (await deriveMigrationId(`task:${st.id}`));
+              (await deriveMigrationId(`task:${st.id}`, user.id));
             const newParentId =
               taskIdMap.get(st.parent_id) ??
-              (await deriveMigrationId(`task:${st.parent_id}`));
+              (await deriveMigrationId(`task:${st.parent_id}`, user.id));
             await supabase
               .from("tasks")
               .update({ parent_id: newParentId })
@@ -286,10 +287,13 @@ export function useMigrationStrategy() {
           guestData.habit_entries.map(async (e) => {
             const habitId =
               habitIdMap.get(e.habit_id) ??
-              (await deriveMigrationId(`habit:${e.habit_id}`));
+              (await deriveMigrationId(`habit:${e.habit_id}`, user.id));
             return {
               // Keyed on habitId and date to satisfy UNIQUE(habit_id, date).
-              id: await deriveMigrationId(`habit-entry:${habitId}:${e.date}`),
+              id: await deriveMigrationId(
+                `habit-entry:${habitId}:${e.date}`,
+                user.id,
+              ),
               habit_id: habitId,
               date: e.date,
               value: e.value,
@@ -308,7 +312,7 @@ export function useMigrationStrategy() {
           guestData.events
             .filter((e) => !e.remote_calendar_id)
             .map(async (e) => ({
-              id: await deriveMigrationId(`event:${e.id}`),
+              id: await deriveMigrationId(`event:${e.id}`, user.id),
               user_id: user.id,
               title: e.title,
               description: e.description,
@@ -331,11 +335,11 @@ export function useMigrationStrategy() {
       if (guestData.focus_logs && guestData.focus_logs.length > 0) {
         const rows = await Promise.all(
           guestData.focus_logs.map(async (l) => ({
-            id: await deriveMigrationId(`focus-log:${l.id}`),
+            id: await deriveMigrationId(`focus-log:${l.id}`, user.id),
             user_id: user.id,
             task_id: l.task_id
               ? (taskIdMap.get(l.task_id) ??
-                (await deriveMigrationId(`task:${l.task_id}`)))
+                (await deriveMigrationId(`task:${l.task_id}`, user.id)))
               : null,
             start_time: l.start_time,
             end_time: l.end_time,

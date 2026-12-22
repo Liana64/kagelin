@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicyHeader } from "@/lib/security/csp";
+import {
+  contentSecurityPolicyHeader,
+  generateCspNonce,
+} from "@/lib/security/csp";
 
 const env = {
   supabaseUrl: "https://abcdefgh.supabase.co",
@@ -112,11 +115,12 @@ describe("contentSecurityPolicyHeader", () => {
     );
   });
 
-  it("permits inline and eval scripts in script-src", () => {
+  it("permits inline and wasm-eval scripts without full unsafe-eval in script-src", () => {
     const scriptSrc = policy({ ...env, mode: "enforce" }).get("script-src");
 
     expect(scriptSrc).toContain("'unsafe-inline'");
-    expect(scriptSrc).toContain("'unsafe-eval'");
+    expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
   });
 
   it("adds no CDN origin", () => {
@@ -126,5 +130,28 @@ describe("contentSecurityPolicyHeader", () => {
     }).value;
 
     expect(value).not.toMatch(/cdn|unpkg|jsdelivr|cdnjs/i);
+  });
+
+  it("uses nonce + strict-dynamic and removes unsafe-inline when a valid nonce is provided", () => {
+    const nonce = generateCspNonce();
+    expect(nonce).toMatch(/^[A-Za-z0-9+/=]{16,128}$/);
+
+    const scriptSrc = policy({ ...env, nonce }).get("script-src");
+
+    expect(scriptSrc).toContain(`'nonce-${nonce}'`);
+    expect(scriptSrc).toContain("'strict-dynamic'");
+    expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
+  });
+
+  it("rejects malformed nonces containing whitespace or directive separators", () => {
+    const scriptSrc = policy({
+      ...env,
+      nonce: "bad; object-src *",
+    }).get("script-src");
+
+    expect(scriptSrc?.join(" ")).not.toContain("object-src");
+    expect(scriptSrc).not.toContain("'strict-dynamic'");
   });
 });

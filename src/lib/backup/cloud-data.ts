@@ -225,11 +225,20 @@ export async function replaceCloudBackup(
         : { ...cleaned, user_id: userId };
     });
 
-    const results = await Promise.all(
-      batched(rows).map((batch) => supabase.from(table).upsert(batch)),
-    );
-    for (const { error } of results) {
-      if (error) throw error;
+    const batches = batched(rows);
+    if (table === "tasks") {
+      // Sequential batches preserve self-referential parent_id FK ordering across >500 tasks.
+      for (const batch of batches) {
+        const { error } = await supabase.from(table).upsert(batch);
+        if (error) throw error;
+      }
+    } else {
+      const results = await Promise.all(
+        batches.map((batch) => supabase.from(table).upsert(batch)),
+      );
+      for (const { error } of results) {
+        if (error) throw error;
+      }
     }
   }
 

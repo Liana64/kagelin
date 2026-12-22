@@ -5,6 +5,7 @@ import { recordDiagnosticError } from "@/lib/errors/diagnostics";
 import { purgePersistedQueryCache } from "@/lib/query-cache-purge";
 import { useLocationHistoryStore } from "@/lib/store/locationHistoryStore";
 import { useTaskEditorDrafts } from "@/lib/store/taskEditorDrafts";
+import { clearReportedUnreadable } from "@/lib/supabase/wrapClient";
 import { conflictCopyStore } from "@/lib/sync/conflict-copies";
 import {
   clearLastSessionUserId,
@@ -31,6 +32,7 @@ export async function purgeDeviceContent(
   const preserveParkedQueue = options?.preserveParkedQueue ?? false;
   clearTokenCache();
   clearConnectionCooldowns();
+  clearReportedUnreadable();
   useLocationHistoryStore.getState().clear();
   useTaskEditorDrafts.getState().clear();
   const tasks: Promise<unknown>[] = [

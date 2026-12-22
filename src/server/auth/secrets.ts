@@ -10,6 +10,16 @@ export interface ServerSecrets {
   credentialEncKey: string;
 }
 
+function writeSecretsAtomic(
+  resolvedPath: string,
+  secrets: ServerSecrets,
+): void {
+  fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
+  const tmpPath = `${resolvedPath}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(secrets, null, 2), { mode: 0o600 });
+  fs.renameSync(tmpPath, resolvedPath);
+}
+
 export function loadOrCreateSecrets(secretsPath?: string): ServerSecrets {
   const resolvedPath =
     secretsPath ?? process.env.KAGELIN_SECRETS_PATH ?? "/data/secrets.json";
@@ -37,9 +47,7 @@ export function loadOrCreateSecrets(secretsPath?: string): ServerSecrets {
         vapidPrivateKey: parsed.vapidPrivateKey,
         credentialEncKey: crypto.randomBytes(32).toString("hex"),
       };
-      fs.writeFileSync(resolvedPath, JSON.stringify(backfilled, null, 2), {
-        mode: 0o600,
-      });
+      writeSecretsAtomic(resolvedPath, backfilled);
       return backfilled;
     }
   }
@@ -53,10 +61,7 @@ export function loadOrCreateSecrets(secretsPath?: string): ServerSecrets {
   };
 
   if (resolvedPath !== ":memory:") {
-    fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
-    fs.writeFileSync(resolvedPath, JSON.stringify(secrets, null, 2), {
-      mode: 0o600,
-    });
+    writeSecretsAtomic(resolvedPath, secrets);
   }
 
   return secrets;

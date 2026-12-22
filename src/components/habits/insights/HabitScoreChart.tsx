@@ -2,23 +2,23 @@
 
 import { useMemo, useState, useRef, useEffect } from "react";
 import { format, parseISO } from "date-fns";
-import {
-  AreaChart,
-  Area,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { computeScores } from "@/lib/utils/habit-score";
+import { computeTickInterval } from "@/lib/utils/chart-ticks";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import { useHaptic } from "@/lib/hooks/useHaptic";
 import type { Habit, HabitEntry } from "@/lib/types/habit";
 import { LineChart as LineChartIcon } from "lucide-react";
+import {
+  buildAreaPath,
+  buildMonotonePath,
+  resolveIndexFromClientX,
+  useChartWidth,
+  xForIndex,
+  yForValue,
+} from "@/components/ui/svg-chart";
 
 type Period = "week" | "month" | "year";
 
@@ -29,6 +29,7 @@ const PERIOD_SLICE: Record<Period, number> = {
 };
 
 const SCRUB_REVERT_DELAY_MS = 2500;
+const Y_TICKS = [0, 25, 50, 75, 100] as const;
 
 function isPeriod(val: string): val is Period {
   return val === "week" || val === "month" || val === "year";
@@ -51,6 +52,7 @@ export function HabitScoreChart({ habit, entries }: HabitScoreChartProps) {
 
   const isMobile = useIsMobile();
   const { trigger } = useHaptic();
+  const { ref: containerRef, width } = useChartWidth(520);
 
   const clearRevertTimer = () => {
     if (revertTimerRef.current) {
@@ -61,30 +63,73 @@ export function HabitScoreChart({ habit, entries }: HabitScoreChartProps) {
 
   useEffect(() => clearRevertTimer, []);
 
-  // Compute the full daily series once; switching periods only reslices the tail.
   const fullSeries = useMemo(
     () => computeScores(habit, entries),
     [habit, entries],
   );
   const slice = PERIOD_SLICE[period];
-  const data: ScorePoint[] = fullSeries.slice(-slice).map((d) => ({
-    date: d.date,
-    score: Math.round(d.value * 100),
-  }));
+  const data: ScorePoint[] = useMemo(
+    () =>
+      fullSeries.slice(-slice).map((d) => ({
+        date: d.date,
+        score: Math.round(d.value * 100),
+      })),
+    [fullSeries, slice],
+  );
 
   const gradientId = `scoreGradient-${habit.id}`;
 
-  const handleChartMove = (state: { activeTooltipIndex?: unknown }) => {
+  const height = 200;
+  const padTop = 8;
+  const padRight = 10;
+  const padBottom = 26;
+  const padLeft = 38;
+  const plotWidth = Math.max(1, width - padLeft - padRight);
+  const plotHeight = Math.max(1, height - padTop - padBottom);
+  const baselineY = padTop + plotHeight;
+
+  const points = useMemo(
+    () =>
+      data.map((d, i) => ({
+        x: xForIndex(i, data.length, padLeft, plotWidth),
+        y: yForValue(d.score, 100, padTop, plotHeight),
+      })),
+    [data, padLeft, plotWidth, padTop, plotHeight],
+  );
+
+  const areaPath = useMemo(
+    () => buildAreaPath(points, baselineY),
+    [points, baselineY],
+  );
+  const linePath = useMemo(() => buildMonotonePath(points), [points]);
+  const tickInterval = computeTickInterval(data.length, isMobile ? 4 : 7);
+
+  const selectByClientX = (clientX: number, svg: SVGSVGElement) => {
     clearRevertTimer();
-    if (typeof state?.activeTooltipIndex === "number") {
-      const point = data[state.activeTooltipIndex];
-      if (point && point.date !== activePoint?.date) {
-        setActivePoint(point);
-        if (isMobile) {
-          trigger("tick");
-        }
+    const idx = resolveIndexFromClientX(
+      clientX,
+      svg,
+      width,
+      padLeft,
+      plotWidth,
+      data.length,
+    );
+    const point = data[idx];
+    if (point && point.date !== activePoint?.date) {
+      setActivePoint(point);
+      if (isMobile) {
+        trigger("tick");
       }
     }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    selectByClientX(e.clientX, e.currentTarget);
+  };
+
+  const handleTouch = (e: React.TouchEvent<SVGSVGElement>) => {
+    const touch = e.touches[0] ?? e.changedTouches[0];
+    selectByClientX(touch ? touch.clientX : 0, e.currentTarget);
   };
 
   const handleChartLeave = () => {
@@ -111,6 +156,11 @@ export function HabitScoreChart({ habit, entries }: HabitScoreChartProps) {
       />
     );
   }
+
+  const activeIdx = activePoint
+    ? data.findIndex((d) => d.date === activePoint.date)
+    : -1;
+  const activeCoord = activeIdx >= 0 ? points[activeIdx] : null;
 
   return (
     <div className="space-y-4">
@@ -153,85 +203,110 @@ export function HabitScoreChart({ habit, entries }: HabitScoreChartProps) {
         )}
       </div>
 
-      <div className="w-full min-w-0 overflow-hidden">
-        <ResponsiveContainer width="100%" height={200}>
-          <AreaChart
-            data={data}
-            margin={{ top: 4, right: 8, bottom: 0, left: 0 }}
-            onMouseMove={handleChartMove}
-            onTouchStart={handleChartMove}
-            onTouchMove={handleChartMove}
-            onMouseLeave={handleChartLeave}
-            onTouchEnd={handleChartLeave}
-          >
-            <defs>
-              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={habit.color} stopOpacity={0.12} />
-                <stop offset="100%" stopColor={habit.color} stopOpacity={0.0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid
-              vertical={false}
-              stroke="hsl(var(--border))"
-              strokeDasharray="3 3"
-            />
-            <XAxis
-              dataKey="date"
-              stroke="hsl(var(--muted-foreground))"
-              tickLine={false}
-              axisLine={false}
-              minTickGap={24}
-              tickFormatter={(d: string) => format(parseISO(d), "MMM d")}
-              tick={{
-                fill: "hsl(var(--muted-foreground))",
-                fontSize: 11,
-                fontFamily: "var(--font-mono)",
-                style: { fontVariantNumeric: "tabular-nums" },
-              }}
-            />
-            <YAxis
-              domain={[0, 100]}
-              stroke="hsl(var(--muted-foreground))"
-              tickLine={false}
-              axisLine={false}
-              width={36}
-              tickFormatter={(v) => `${v}%`}
-              tick={{
-                fill: "hsl(var(--muted-foreground))",
-                fontSize: 11,
-                fontFamily: "var(--font-mono)",
-                style: { fontVariantNumeric: "tabular-nums" },
-              }}
-            />
-            <Tooltip
-              cursor={{
-                stroke: "hsl(var(--border))",
-                strokeWidth: 1,
-                strokeDasharray: "2 2",
-              }}
-              content={() => null}
-            />
-            <Area
-              type="monotone"
-              dataKey="score"
-              stroke={habit.color}
-              fill={`url(#${gradientId})`}
-              strokeWidth={2}
-              dot={false}
-              activeDot={{
-                r: 4,
-                fill: habit.color,
-                stroke: "hsl(var(--card))",
-                strokeWidth: 2,
-              }}
-              // Entry animation is disabled outright (matching FocusTrendChart)
-              // to stop recharts replaying the sweep every time the Insights tab
-              // remounts. This is a stricter superset of reduced-motion: the chart
-              // never animates, so prefers-reduced-motion is honoured by default.
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
+      <div ref={containerRef} className="w-full min-w-0 overflow-hidden">
+        <svg
+          data-testid="area-chart"
+          width="100%"
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          className="block select-none touch-pan-y"
+          onMouseMove={handleMouseMove}
+          onTouchStart={handleTouch}
+          onTouchMove={handleTouch}
+          onMouseLeave={handleChartLeave}
+          onTouchEnd={handleChartLeave}
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={habit.color} stopOpacity={0.12} />
+              <stop offset="100%" stopColor={habit.color} stopOpacity={0.0} />
+            </linearGradient>
+          </defs>
+
+          {Y_TICKS.map((tick) => {
+            const y = yForValue(tick, 100, padTop, plotHeight);
+            return (
+              <g key={tick}>
+                <line
+                  x1={padLeft}
+                  x2={width - padRight}
+                  y1={y}
+                  y2={y}
+                  stroke="hsl(var(--border))"
+                  strokeDasharray="3 3"
+                />
+                <text
+                  x={padLeft - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fill="hsl(var(--muted-foreground))"
+                  fontSize={11}
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {tick}%
+                </text>
+              </g>
+            );
+          })}
+
+          {data.map((d, i) => {
+            if (i % (tickInterval + 1) !== 0) return null;
+            const x = xForIndex(i, data.length, padLeft, plotWidth);
+            return (
+              <text
+                key={d.date}
+                x={x}
+                y={height - 6}
+                textAnchor="middle"
+                fill="hsl(var(--muted-foreground))"
+                fontSize={11}
+                style={{
+                  fontFamily: "var(--font-mono)",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {format(parseISO(d.date), "MMM d")}
+              </text>
+            );
+          })}
+
+          <path d={areaPath} fill={`url(#${gradientId})`} stroke="none" />
+          <path
+            data-testid="area"
+            data-stroke={habit.color}
+            data-fill={`url(#${gradientId})`}
+            d={linePath}
+            fill="none"
+            stroke={habit.color}
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
+
+          {activeCoord && (
+            <g pointerEvents="none">
+              <line
+                x1={activeCoord.x}
+                x2={activeCoord.x}
+                y1={padTop}
+                y2={baselineY}
+                stroke="hsl(var(--border))"
+                strokeWidth={1}
+                strokeDasharray="2 2"
+              />
+              <circle
+                cx={activeCoord.x}
+                cy={activeCoord.y}
+                r={4}
+                fill={habit.color}
+                stroke="hsl(var(--card))"
+                strokeWidth={2}
+              />
+            </g>
+          )}
+        </svg>
       </div>
     </div>
   );

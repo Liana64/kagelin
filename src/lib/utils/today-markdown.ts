@@ -10,18 +10,13 @@ function extractTaskTime(dateStr: string | null | undefined): string | null {
     return null;
   }
 
-  // Treat midnight (00:00) as an untimed date placeholder so false times aren't exported.
-  const timeMatch = dateStr.match(/[T\s](\d{2}):(\d{2})/);
-  if (timeMatch) {
-    const hours = parseInt(timeMatch[1], 10);
-    const minutes = parseInt(timeMatch[2], 10);
-    if (hours === 0 && minutes === 0) {
-      return null;
-    }
-  }
-
   const parsed = parseISO(dateStr);
   if (isNaN(parsed.getTime())) return null;
+
+  // Treat local midnight (00:00) as an untimed date placeholder so false times aren't exported.
+  if (parsed.getHours() === 0 && parsed.getMinutes() === 0) {
+    return null;
+  }
 
   return format(parsed, "h:mm a");
 }

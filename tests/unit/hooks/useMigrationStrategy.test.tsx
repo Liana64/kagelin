@@ -918,7 +918,9 @@ describe("useMigrationStrategy", () => {
       const migratedTasks = raw.rawRows("tasks");
       expect(migratedTasks).toHaveLength(1);
       expect(isCiphertext(migratedTasks[0].content)).toBe(true);
-      expect(migratedTasks[0].id).toBe(await deriveMigrationId("task:g-t1"));
+      expect(migratedTasks[0].id).toBe(
+        await deriveMigrationId("task:g-t1", mockUser.id),
+      );
     });
   });
 });

@@ -37,8 +37,13 @@ export function useBackAnchor() {
     const here = pathname + location.search;
 
     if (anchor.current === undefined) {
-      const wasPending = sessionStorage.getItem(PENDING_BOUNCE_KEY) === here;
-      if (wasPending) sessionStorage.removeItem(PENDING_BOUNCE_KEY);
+      let wasPending = false;
+      try {
+        wasPending = sessionStorage.getItem(PENDING_BOUNCE_KEY) === here;
+        if (wasPending) sessionStorage.removeItem(PENDING_BOUNCE_KEY);
+      } catch {
+        // Ignore restricted storage contexts.
+      }
 
       if (pathname === "/") {
         const searchParams = new URLSearchParams(window.location.search);
@@ -103,7 +108,11 @@ export function useBackAnchor() {
           settle();
           return;
         }
-        sessionStorage.setItem(PENDING_BOUNCE_KEY, anchor.current);
+        try {
+          sessionStorage.setItem(PENDING_BOUNCE_KEY, anchor.current);
+        } catch {
+          // Ignore restricted storage contexts.
+        }
         anchorSettled = new Promise((resolve) => {
           resolveAnchorSettled = resolve;
         });
@@ -118,7 +127,7 @@ export function useBackAnchor() {
     }
     if (!anchor.current) return;
 
-    if (anchor.current === pathname) {
+    if (anchor.current === here || anchor.current.split("?")[0] === pathname) {
       anchor.current = null;
       settle();
       return;

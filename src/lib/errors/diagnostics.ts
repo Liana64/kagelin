@@ -95,11 +95,12 @@ function extractScrubbedStack(
   if (!rawStack) return undefined;
 
   const lines = rawStack.split("\n");
-  // Replace line 0 with the scrubbed error header so sensitive messages never leak through stack traces.
-  const scrubbedLines = [
-    `${name}: ${message}`,
-    ...lines.slice(1).map((line) => line.replace(/([?#][^:)\s]*)/g, "")),
-  ];
+  // Keep only actual stack frames (dropping multi-line error.message spillover) and strip query/hash tokens.
+  const frameLines = lines
+    .slice(1)
+    .filter((line) => /^\s+at\s|@/.test(line))
+    .map((line) => line.replace(/([?#][^:)\s]*)/g, ""));
+  const scrubbedLines = [`${name}: ${message}`, ...frameLines];
   return scrubbedLines.join("\n");
 }
 

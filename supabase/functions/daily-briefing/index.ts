@@ -42,12 +42,17 @@ serve(async (req: Request) => {
       "get_users_for_evening_plan",
     );
 
-    if (morningError)
-      console.error("Morning Briefing RPC error:", morningError);
-    if (eveningError) console.error("Evening Plan RPC error:", eveningError);
-
     const results = { morning_scheduled: 0, evening_scheduled: 0 };
     const failures: unknown[] = [];
+
+    if (morningError) {
+      console.error("Morning Briefing RPC error:", morningError);
+      failures.push(morningError);
+    }
+    if (eveningError) {
+      console.error("Evening Plan RPC error:", eveningError);
+      failures.push(eveningError);
+    }
 
     const schedule = async (
       kind: "morning" | "evening",
@@ -56,12 +61,16 @@ serve(async (req: Request) => {
       queueType: "briefing" | "evening",
     ) => {
       for (const user of users ?? []) {
-        const { data: profile } = await supabaseAdmin
+        const { data: profile, error: profileError } = await supabaseAdmin
           .from("profiles")
           .select("settings")
           .eq("id", user.id)
           .single();
 
+        if (profileError) {
+          failures.push(profileError);
+          continue;
+        }
         if (!(profile?.settings?.notifications?.[settingKey] ?? true)) continue;
 
         const { data: facts, error: factsError } = await supabaseAdmin.rpc(
@@ -81,12 +90,18 @@ serve(async (req: Request) => {
         } as BriefingInput);
         if (!brief) continue;
 
-        await supabaseAdmin.from("notification_queue").insert({
-          user_id: user.id,
-          type: queueType,
-          scheduled_at: new Date().toISOString(),
-          payload: brief,
-        });
+        const { error: insertError } = await supabaseAdmin
+          .from("notification_queue")
+          .insert({
+            user_id: user.id,
+            type: queueType,
+            scheduled_at: new Date().toISOString(),
+            payload: brief,
+          });
+        if (insertError) {
+          failures.push(insertError);
+          continue;
+        }
         results[`${kind}_scheduled`]++;
       }
     };

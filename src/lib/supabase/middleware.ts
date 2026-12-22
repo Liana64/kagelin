@@ -1,8 +1,40 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { CSP_NONCE_HEADER } from "@/lib/security/csp";
 
-export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
+export interface SecurityMiddlewareContext {
+  nonce: string;
+  cspHeader: { key: string; value: string };
+}
+
+export async function updateSession(
+  request: NextRequest,
+  security?: SecurityMiddlewareContext,
+) {
+  const buildRequestHeaders = () => {
+    const headers = new Headers(request.headers);
+    if (security) {
+      headers.delete("content-security-policy");
+      headers.delete("content-security-policy-report-only");
+      headers.set(CSP_NONCE_HEADER, security.nonce);
+      headers.set(security.cspHeader.key, security.cspHeader.value);
+    }
+    return headers;
+  };
+
+  const applyCsp = (response: NextResponse) => {
+    if (security) {
+      response.headers.set(security.cspHeader.key, security.cspHeader.value);
+    }
+    return response;
+  };
+
+  const nextResponse = () =>
+    applyCsp(
+      NextResponse.next({ request: { headers: buildRequestHeaders() } }),
+    );
+
+  let supabaseResponse = nextResponse();
 
   const isGuest = request.cookies.get("kanso_guest_mode")?.value === "true";
   if (isGuest) {
@@ -21,7 +53,7 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value),
           );
-          supabaseResponse = NextResponse.next({ request });
+          supabaseResponse = nextResponse();
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options),
           );
@@ -32,7 +64,7 @@ export async function updateSession(request: NextRequest) {
 
   // Copy supabaseResponse cookies onto redirect() so the browser doesn't loop on a stale session.
   const redirectWithSupabaseCookies = (url: URL) => {
-    const redirect = NextResponse.redirect(url);
+    const redirect = applyCsp(NextResponse.redirect(url));
     for (const cookie of supabaseResponse.cookies.getAll()) {
       redirect.cookies.set(cookie);
     }
@@ -62,8 +94,9 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname === "/signup" ||
     request.nextUrl.pathname === "/access-denied" ||
     request.nextUrl.pathname.startsWith("/auth/") ||
-    // Uptime checks send no cookies.
+    // Uptime checks & email-confirmed telemetry send no session cookies.
     request.nextUrl.pathname === "/api/health" ||
+    request.nextUrl.pathname === "/api/telemetry" ||
     request.nextUrl.pathname === "/robots.txt";
 
   if (

@@ -165,9 +165,11 @@ export default function FocusPage() {
       );
       announcedMilestoneRef.current = null;
       if (prevState?.mode === "focus" && !custom.detail?.options?.skipLog) {
+        const durationSec =
+          prevState.sessionDurationSeconds || prevState.totalSeconds || 1500;
         setClosurePrompt({
           taskId: prevState.activeTaskId,
-          durationMinutes: Math.round((prevState.totalSeconds || 1500) / 60),
+          durationMinutes: Math.round(durationSec / 60),
         });
       }
     };

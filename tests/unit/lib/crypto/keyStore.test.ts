@@ -47,6 +47,34 @@ describe("keyStore", () => {
     expect(set).toHaveBeenCalled();
   });
 
+  it("wraps persisted key bytes with a non-extractable WebCrypto CryptoKey", async () => {
+    const rawKey = new Uint8Array([10, 20, 30, 40]);
+    await keyStore.save("user-a", rawKey, "3");
+
+    const persisted = idbStore.get("kagelin-master-key") as Record<
+      string,
+      unknown
+    >;
+    const wrapKey = persisted.wrapKey as CryptoKey;
+
+    expect(persisted.v).toBe(2);
+    expect(persisted.key).toBeUndefined();
+    expect(persisted.ciphertext).toBeInstanceOf(Uint8Array);
+    expect(wrapKey.extractable).toBe(false);
+
+    // Reloading fresh from IndexedDB unwraps the key cleanly.
+    expect(await keyStore.loadKeyring("user-a", { fresh: true })).toEqual({
+      keyId: "3",
+      key: rawKey,
+      retired: {},
+    });
+
+    // Tampering with userId metadata breaks AAD and clears stored record.
+    idbStore.set("kagelin-master-key", { ...persisted, userId: "user-evil" });
+    expect(await keyStore.loadKeyring("user-evil", { fresh: true })).toBeNull();
+    expect(idbStore.has("kagelin-master-key")).toBe(false);
+  });
+
   it("refuses a key belonging to another account, and evicts it", async () => {
     await keyStore.save("user-a", new Uint8Array([1, 2, 3]));
     expect(await keyStore.load("user-b")).toBeNull();

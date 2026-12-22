@@ -20,10 +20,10 @@ interface ProjectionsCardProps {
   className?: string;
 }
 
-// Fetches 30d trend independently: projections are month-to-date, unlike the page's period.
+// Fetches 90d trend independently so every 31-day month includes the 1st.
 export function ProjectionsCard({ className }: ProjectionsCardProps) {
   const { data: habits, isLoading: habitsLoading } = useHabits();
-  const { data: stats, isLoading: statsLoading } = useStats("30d");
+  const { data: stats, isLoading: statsLoading } = useStats("90d");
   const isLoading = habitsLoading || statsLoading;
 
   const dailyTrend = stats?.dailyTrend ?? [];

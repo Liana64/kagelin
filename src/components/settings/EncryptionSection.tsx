@@ -340,11 +340,17 @@ function RecoveryCodeCard({ userId }: { userId: string }) {
 
       <ResponsiveDialog
         open={newCode !== null}
-        onOpenChange={(open) => {
-          if (!open) setNewCode(null);
+        onOpenChange={() => {
+          // One-time recovery code: must be explicitly confirmed via RecoveryCodeDisplay.
         }}
       >
-        <ResponsiveDialogContent className="sm:max-w-md p-0 overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] border-border/80 shadow-none">
+        <ResponsiveDialogContent
+          showClose={false}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+          className="sm:max-w-md p-0 overflow-hidden flex flex-col max-h-[85dvh] sm:max-h-[90dvh] border-border/80 shadow-none"
+        >
           <ResponsiveDialogHeader className="p-4 sm:p-6 pb-2 shrink-0 text-left">
             <ResponsiveDialogTitle>New recovery code</ResponsiveDialogTitle>
             <ResponsiveDialogDescription>

@@ -24,7 +24,10 @@ export function usePasswordBreachCheck() {
       });
   };
 
-  const clearBreach = () => setBreached(false);
+  const clearBreach = () => {
+    lastCheckedRef.current = null;
+    setBreached(false);
+  };
 
   return { breached, checkOnBlur, clearBreach };
 }

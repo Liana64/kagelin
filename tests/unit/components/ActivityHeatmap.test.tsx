@@ -3,8 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ActivityHeatmap } from "@/components/stats/ActivityHeatmap";
 import { useHeatmapData } from "@/lib/hooks/useHeatmapData";
 
-// Mock react-activity-calendar
-vi.mock("react-activity-calendar", () => ({
+vi.mock("@/components/ui/activity-calendar", () => ({
   ActivityCalendar: ({ data, theme }: { data: unknown[]; theme: object }) => (
     <div
       data-testid="activity-calendar"
@@ -14,14 +13,6 @@ vi.mock("react-activity-calendar", () => ({
       ActivityCalendar Mock
     </div>
   ),
-}));
-
-// Mock tooltips CSS
-vi.mock("react-activity-calendar/tooltips.css", () => ({}));
-
-// Mock react-tooltip
-vi.mock("react-tooltip", () => ({
-  Tooltip: () => <div data-testid="tooltip" />,
 }));
 
 // Mock next-themes

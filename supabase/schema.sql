@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   day_order INT DEFAULT 0,
   recurrence JSONB,
   recurrence_settings JSONB,
+  recurring_series_id UUID,
   reminder_days INT NOT NULL DEFAULT 127,
   google_event_id TEXT,
   google_etag TEXT,
@@ -78,6 +79,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 
 CREATE INDEX IF NOT EXISTS tasks_user_id_idx ON public.tasks (user_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_recurring_series_id ON public.tasks (recurring_series_id) WHERE recurring_series_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS tasks_remote_calendar_id_idx ON public.tasks (remote_calendar_id) WHERE remote_calendar_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS tasks_remote_id_idx ON public.tasks (remote_id) WHERE remote_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_user_ics_uid_key ON public.tasks (user_id, ics_uid) WHERE ics_uid IS NOT NULL;
@@ -288,9 +290,9 @@ BEGIN
   SELECT p.id, p.timezone
   FROM public.profiles p
   WHERE
-    -- Is it 8 AM in their timezone?
-    (now() AT TIME ZONE p.timezone)::time >= '08:00:00'
-    AND (now() AT TIME ZONE p.timezone)::time < '09:00:00'
+    -- Is it 8 AM in their timezone? Guard invalid user-supplied timezones so one row can't abort the RPC.
+    (public.at_timezone_or_null(now(), p.timezone))::time >= '08:00:00'
+    AND (public.at_timezone_or_null(now(), p.timezone))::time < '09:00:00'
     -- Haven't received a briefing in the last 20 hours
     AND NOT EXISTS (
       SELECT 1 FROM public.notification_queue n
@@ -314,8 +316,8 @@ BEGIN
   FROM public.profiles p
   WHERE
     -- Is it 6 PM in their timezone? (18:00)
-    (now() AT TIME ZONE p.timezone)::time >= '18:00:00'
-    AND (now() AT TIME ZONE p.timezone)::time < '19:00:00'
+    (public.at_timezone_or_null(now(), p.timezone))::time >= '18:00:00'
+    AND (public.at_timezone_or_null(now(), p.timezone))::time < '19:00:00'
     -- Haven't received an evening plan in the last 20 hours
     AND NOT EXISTS (
       SELECT 1 FROM public.notification_queue n
@@ -1004,6 +1006,12 @@ CREATE TABLE IF NOT EXISTS public.habits (
   question TEXT,
   reminder_time TEXT,
   reminder_days INT NOT NULL DEFAULT 127,
+  habit_type TEXT NOT NULL DEFAULT 'boolean' CHECK (habit_type IN ('boolean', 'measurable')),
+  frequency_count INT NOT NULL DEFAULT 1 CHECK (frequency_count >= 1),
+  frequency_period TEXT NOT NULL DEFAULT 'day' CHECK (frequency_period IN ('day', 'week', 'month')),
+  target_type TEXT NOT NULL DEFAULT 'at_least' CHECK (target_type IN ('at_least', 'at_most')),
+  target_value NUMERIC CHECK (target_value IS NULL OR target_value >= 0),
+  unit TEXT,
   -- N-in-D window length; source of truth over frequency_period (ADR 0019).
   frequency_days INT CHECK (frequency_days BETWEEN 1 AND 365)
 );
@@ -2394,7 +2402,7 @@ CREATE TRIGGER tasks_reject_unmigrated_plaintext
 
 CREATE TRIGGER habits_reject_unmigrated_plaintext
   BEFORE INSERT OR UPDATE ON public.habits
-  FOR EACH ROW EXECUTE FUNCTION public.reject_unmigrated_plaintext('name', 'description', 'question');
+  FOR EACH ROW EXECUTE FUNCTION public.reject_unmigrated_plaintext('name', 'description', 'question', 'unit');
 
 CREATE TRIGGER projects_reject_unmigrated_plaintext
   BEFORE INSERT OR UPDATE ON public.projects

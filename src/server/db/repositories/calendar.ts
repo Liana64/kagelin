@@ -587,6 +587,7 @@ export function createCalendarRepo(db: DatabaseSync) {
               sync_state = excluded.sync_state,
               is_archived = excluded.is_archived,
               metadata = excluded.metadata,
+              version = calendar_events.version + 1,
               updated_at = excluded.updated_at
             WHERE calendar_events.user_id = excluded.user_id`,
           );

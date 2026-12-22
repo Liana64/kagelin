@@ -233,4 +233,40 @@ describe("conflictCopyStore", () => {
     );
     expect(merged?.isConflictReviewOpen).toBe(false);
   });
+
+  it("encrypts persisted conflict copies in IndexedDB when E2EE keyStore is unlocked", async () => {
+    const { keyStore } = await import("@/lib/crypto/keyStore");
+    const { generateMasterKey } = await import("@/lib/crypto/masterKey");
+    await keyStore.save("user-e2ee", await generateMasterKey(), "1");
+
+    try {
+      await conflictCopyStore.record({
+        entityType: "task",
+        entityId: "secret-task",
+        displayTitle: "Sensitive payroll note",
+        losingPatch: { content: "Sensitive payroll note" },
+        expectedVersion: 1,
+        actualVersion: 2,
+      });
+
+      const raw = idbStore.get(CONFLICT_COPIES_IDB_KEY) as Record<
+        string,
+        unknown
+      >;
+      expect(raw.encrypted).toBe(true);
+      expect(raw.userId).toBe("user-e2ee");
+      expect(JSON.stringify(raw)).not.toContain("Sensitive payroll note");
+
+      // Re-hydrating from encrypted IndexedDB recovers plaintext while unlocked.
+      vi.resetModules();
+      const { conflictCopyStore: freshStore } =
+        await import("@/lib/sync/conflict-copies");
+      await freshStore.hydrate();
+      expect(freshStore.getSnapshot()[0]?.displayTitle).toBe(
+        "Sensitive payroll note",
+      );
+    } finally {
+      await keyStore.clear();
+    }
+  });
 });

@@ -1,74 +1,9 @@
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { FocusTrendChart } from "@/components/stats/FocusTrendChart";
 
 vi.mock("@/lib/hooks/useIsMobile", () => ({
   useIsMobile: () => false,
-}));
-
-vi.mock("recharts", () => ({
-  ComposedChart: ({
-    children,
-    onMouseMove,
-    onMouseLeave,
-  }: {
-    children: React.ReactNode;
-    onMouseMove?: (state: { activeTooltipIndex?: number }) => void;
-    onMouseLeave?: () => void;
-  }) => (
-    <svg
-      data-testid="composed-chart"
-      onMouseMove={() =>
-        onMouseMove?.({
-          activeTooltipIndex: 0,
-        })
-      }
-      onMouseLeave={onMouseLeave}
-    >
-      {children}
-    </svg>
-  ),
-  Area: ({
-    fill,
-    yAxisId,
-    dataKey,
-  }: {
-    fill?: string;
-    yAxisId?: string;
-    dataKey?: string;
-  }) => (
-    <rect
-      data-testid="area-fill"
-      data-fill={fill}
-      data-yaxis={yAxisId}
-      data-key={dataKey}
-    />
-  ),
-  Line: ({
-    yAxisId,
-    dataKey,
-    stroke,
-    strokeDasharray,
-  }: {
-    yAxisId?: string;
-    dataKey?: string;
-    stroke?: string;
-    strokeDasharray?: string;
-  }) => (
-    <path
-      data-testid={`line-${dataKey}`}
-      data-stroke={stroke}
-      data-yaxis={yAxisId}
-      data-dashed={strokeDasharray}
-    />
-  ),
-  CartesianGrid: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-  Tooltip: () => null,
-  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
 }));
 
 describe("FocusTrendChart", () => {
@@ -164,11 +99,12 @@ describe("FocusTrendChart", () => {
     );
 
     // Month totals: Oct = 5h, 5 tasks; Nov = 4h, 5 tasks
-    expect(screen.getByText("Oct")).toBeInTheDocument();
-    expect(screen.getByText("Nov")).toBeInTheDocument();
-    expect(screen.getByText("5 hours")).toBeInTheDocument();
-    expect(screen.getAllByText("5 tasks")).toHaveLength(2);
-    expect(screen.getByText("4 hours")).toBeInTheDocument();
+    const table = screen.getByRole("table", { hidden: true });
+    expect(within(table).getByText("Oct")).toBeInTheDocument();
+    expect(within(table).getByText("Nov")).toBeInTheDocument();
+    expect(within(table).getByText("5 hours")).toBeInTheDocument();
+    expect(within(table).getAllByText("5 tasks")).toHaveLength(2);
+    expect(within(table).getByText("4 hours")).toBeInTheDocument();
   });
 
   it("aggregates data by week when period is 90d", () => {
@@ -215,9 +151,10 @@ describe("FocusTrendChart", () => {
     fireEvent.mouseMove(chart);
 
     // Scrub readout becomes visible
-    expect(screen.getByTestId("scrub-readout")).toBeInTheDocument();
-    expect(screen.getByText("Sun, Nov 1, 2026:")).toBeInTheDocument();
-    expect(screen.getByText("2.5h")).toBeInTheDocument();
+    const readout = screen.getByTestId("scrub-readout");
+    expect(readout).toBeInTheDocument();
+    expect(within(readout).getByText("Sun, Nov 1, 2026:")).toBeInTheDocument();
+    expect(within(readout).getByText("2.5h")).toBeInTheDocument();
 
     // Trigger mouse leave / touch end
     fireEvent.mouseLeave(chart);

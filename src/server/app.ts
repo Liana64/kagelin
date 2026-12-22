@@ -220,12 +220,29 @@ export function createSelfHostedApp(options: SelfHostedAppOptions): Hono {
     }
   });
 
-  // CSRF validation on cookie-authenticated mutating requests
+  // CSRF validation on mutating requests:
+  // - Cookie-authenticated requests must present a matching Origin or Referer.
+  // - Unauthenticated mutating requests (e.g. first-boot /auth/setup, /auth/login)
+  //   must reject cross-origin Origin or cross-site Sec-Fetch-Site headers.
   app.use("/api/v1/*", async (c, next) => {
     const cookies = parseCookieHeader(c.req.raw.headers.get("cookie"));
     const hasSessionCookie = Boolean(cookies[SESSION_COOKIE_NAME]);
-    if (hasSessionCookie && !validateCsrfOrigin(c.req.raw, trustProxy)) {
-      return apiError(403, "FORBIDDEN", "CSRF origin mismatch");
+    if (hasSessionCookie) {
+      if (!validateCsrfOrigin(c.req.raw, trustProxy)) {
+        return apiError(403, "FORBIDDEN", "CSRF origin mismatch");
+      }
+    } else {
+      const method = c.req.raw.method.toUpperCase();
+      if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+        const origin = c.req.raw.headers.get("origin");
+        const secFetchSite = c.req.raw.headers.get("sec-fetch-site");
+        if (
+          (secFetchSite && secFetchSite !== "same-origin") ||
+          (origin && !validateCsrfOrigin(c.req.raw, trustProxy))
+        ) {
+          return apiError(403, "FORBIDDEN", "CSRF origin mismatch");
+        }
+      }
     }
     await next();
   });

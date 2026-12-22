@@ -23,9 +23,13 @@ function formatUuid(bytes: Uint8Array): string {
   ].join("-");
 }
 
-export async function deriveMigrationId(localId: string): Promise<string> {
+export async function deriveMigrationId(
+  localId: string,
+  userId?: string,
+): Promise<string> {
   const namespaceBytes = parseUuid(NAMESPACE);
-  const nameBytes = new TextEncoder().encode(localId);
+  const scopedInput = userId ? `${userId}:${localId}` : localId;
+  const nameBytes = new TextEncoder().encode(scopedInput);
   const input = new Uint8Array(namespaceBytes.length + nameBytes.length);
   input.set(namespaceBytes);
   input.set(nameBytes, namespaceBytes.length);

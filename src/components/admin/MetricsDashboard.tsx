@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
 import { Card } from "@/components/ui/card";
@@ -9,17 +9,18 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ToggleRow } from "@/components/settings/ToggleRow";
 import { useProfile } from "@/lib/hooks/useProfile";
 import { notify } from "@/lib/notify";
+import { computeTickInterval } from "@/lib/utils/chart-ticks";
 import type { AdminMetricsSummary } from "@/lib/admin/metricsQueries";
 import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  ComposedChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-} from "recharts";
+  buildAreaPath,
+  buildBandAreaPath,
+  buildMonotonePath,
+  computeNiceScale,
+  resolveIndexFromClientX,
+  useChartWidth,
+  xForIndex,
+  yForValue,
+} from "@/components/ui/svg-chart";
 import {
   Smartphone,
   AppWindow,
@@ -42,6 +43,7 @@ interface MetricsDashboardProps {
 }
 
 type TimeRange = "7d" | "30d" | "all";
+type DailyTrend = AdminMetricsSummary["dailyTrends"][number];
 
 function filterTrends(
   dailyTrends: AdminMetricsSummary["dailyTrends"],
@@ -60,23 +62,6 @@ function safeFormatDate(dateStr: string, formatStr: string): string {
     return dateStr;
   }
 }
-
-const CHART_AXIS_PROPS = {
-  stroke: "hsl(var(--muted-foreground))",
-  fontSize: 11,
-  tickLine: false,
-  axisLine: false,
-};
-
-const CHART_TOOLTIP_PROPS = {
-  contentStyle: {
-    backgroundColor: "hsl(var(--background))",
-    border: "1px solid hsl(var(--border))",
-    borderRadius: "8px",
-    fontSize: "12px",
-  },
-  labelStyle: { color: "hsl(var(--foreground))" },
-};
 
 interface KpiCardProps {
   label: string;
@@ -105,6 +90,383 @@ function KpiCard({ label, value, subtext, icon: Icon }: KpiCardProps) {
         </div>
       </div>
     </Card>
+  );
+}
+
+function DailyDevicesChart({ data }: { data: DailyTrend[] }) {
+  const { ref, width } = useChartWidth(480);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const height = 220;
+  const padTop = 8;
+  const padRight = 10;
+  const padBottom = 26;
+  const padLeft = 32;
+  const plotWidth = Math.max(1, width - padLeft - padRight);
+  const plotHeight = Math.max(1, height - padTop - padBottom);
+  const baselineY = padTop + plotHeight;
+
+  const scale = useMemo(
+    () =>
+      computeNiceScale(
+        data.reduce((m, d) => Math.max(m, d.pwaDevices + d.browserDevices), 0),
+        { integerOnly: true, tickCount: 4 },
+      ),
+    [data],
+  );
+
+  const pwaPoints = useMemo(
+    () =>
+      data.map((d, i) => ({
+        x: xForIndex(i, data.length, padLeft, plotWidth),
+        y: yForValue(d.pwaDevices, scale.max, padTop, plotHeight),
+      })),
+    [data, padLeft, plotWidth, scale.max, padTop, plotHeight],
+  );
+
+  const totalPoints = useMemo(
+    () =>
+      data.map((d, i) => ({
+        x: xForIndex(i, data.length, padLeft, plotWidth),
+        y: yForValue(
+          d.pwaDevices + d.browserDevices,
+          scale.max,
+          padTop,
+          plotHeight,
+        ),
+      })),
+    [data, padLeft, plotWidth, scale.max, padTop, plotHeight],
+  );
+
+  const pwaArea = useMemo(
+    () => buildAreaPath(pwaPoints, baselineY),
+    [pwaPoints, baselineY],
+  );
+  const pwaLine = useMemo(() => buildMonotonePath(pwaPoints), [pwaPoints]);
+  const browserBand = useMemo(
+    () => buildBandAreaPath(totalPoints, pwaPoints),
+    [totalPoints, pwaPoints],
+  );
+  const totalLine = useMemo(
+    () => buildMonotonePath(totalPoints),
+    [totalPoints],
+  );
+  const tickInterval = computeTickInterval(data.length, 6);
+  const hovered =
+    hoverIdx !== null && hoverIdx < data.length ? data[hoverIdx] : null;
+  const hoveredX =
+    hoverIdx !== null && hoverIdx < pwaPoints.length
+      ? pwaPoints[hoverIdx].x
+      : null;
+
+  return (
+    <div ref={ref} className="relative w-full min-w-0 h-[220px]">
+      {hovered && hoveredX !== null && (
+        <div
+          className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs shadow-sm"
+          style={{
+            left: `${Math.max(16, Math.min(84, (hoveredX / width) * 100))}%`,
+          }}
+        >
+          <div className="font-mono text-[11px] text-foreground mb-1">
+            {safeFormatDate(hovered.date, "MMM d")}
+          </div>
+          <div className="text-muted-foreground">
+            PWA Devices:{" "}
+            <strong className="font-mono text-foreground">
+              {hovered.pwaDevices}
+            </strong>
+          </div>
+          <div className="text-muted-foreground">
+            Browser Devices:{" "}
+            <strong className="font-mono text-foreground">
+              {hovered.browserDevices}
+            </strong>
+          </div>
+        </div>
+      )}
+      <svg
+        data-testid="area-chart"
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        className="block select-none"
+        onMouseMove={(e) =>
+          setHoverIdx(
+            resolveIndexFromClientX(
+              e.clientX,
+              e.currentTarget,
+              width,
+              padLeft,
+              plotWidth,
+              data.length,
+            ),
+          )
+        }
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        {scale.ticks.map((tick) => {
+          const y = yForValue(tick, scale.max, padTop, plotHeight);
+          return (
+            <text
+              key={tick}
+              x={padLeft - 6}
+              y={y + 3}
+              textAnchor="end"
+              fill="hsl(var(--muted-foreground))"
+              fontSize={11}
+            >
+              {tick}
+            </text>
+          );
+        })}
+        {data.map((d, i) => {
+          if (i % (tickInterval + 1) !== 0) return null;
+          const x = xForIndex(i, data.length, padLeft, plotWidth);
+          return (
+            <text
+              key={d.date}
+              x={x}
+              y={height - 6}
+              textAnchor="middle"
+              fill="hsl(var(--muted-foreground))"
+              fontSize={11}
+            >
+              {safeFormatDate(d.date, "MMM d")}
+            </text>
+          );
+        })}
+        <path
+          data-testid="area"
+          d={pwaArea}
+          fill="hsl(var(--brand))"
+          fillOpacity={0.25}
+        />
+        <path
+          d={pwaLine}
+          fill="none"
+          stroke="hsl(var(--brand))"
+          strokeWidth={1.75}
+        />
+        <path
+          d={browserBand}
+          fill="hsl(var(--muted-foreground))"
+          fillOpacity={0.15}
+        />
+        <path
+          d={totalLine}
+          fill="none"
+          stroke="hsl(var(--muted-foreground))"
+          strokeWidth={1.75}
+        />
+        {hoveredX !== null && (
+          <line
+            x1={hoveredX}
+            x2={hoveredX}
+            y1={padTop}
+            y2={baselineY}
+            stroke="hsl(var(--border))"
+            strokeDasharray="2 2"
+          />
+        )}
+      </svg>
+    </div>
+  );
+}
+
+function ThroughputFocusChart({ data }: { data: DailyTrend[] }) {
+  const { ref, width } = useChartWidth(480);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const height = 220;
+  const padTop = 8;
+  const padRight = 30;
+  const padBottom = 26;
+  const padLeft = 34;
+  const plotWidth = Math.max(1, width - padLeft - padRight);
+  const plotHeight = Math.max(1, height - padTop - padBottom);
+  const baselineY = padTop + plotHeight;
+
+  const hoursScale = useMemo(
+    () =>
+      computeNiceScale(
+        data.reduce((m, d) => Math.max(m, d.focusHours), 0),
+        { tickCount: 4 },
+      ),
+    [data],
+  );
+  const tasksScale = useMemo(
+    () =>
+      computeNiceScale(
+        data.reduce((m, d) => Math.max(m, d.tasksCompleted), 0),
+        { integerOnly: true, tickCount: 4 },
+      ),
+    [data],
+  );
+
+  const hoursPoints = useMemo(
+    () =>
+      data.map((d, i) => ({
+        x: xForIndex(i, data.length, padLeft, plotWidth),
+        y: yForValue(d.focusHours, hoursScale.max, padTop, plotHeight),
+      })),
+    [data, padLeft, plotWidth, hoursScale.max, padTop, plotHeight],
+  );
+  const tasksPoints = useMemo(
+    () =>
+      data.map((d, i) => ({
+        x: xForIndex(i, data.length, padLeft, plotWidth),
+        y: yForValue(d.tasksCompleted, tasksScale.max, padTop, plotHeight),
+      })),
+    [data, padLeft, plotWidth, tasksScale.max, padTop, plotHeight],
+  );
+
+  const hoursLine = useMemo(
+    () => buildMonotonePath(hoursPoints),
+    [hoursPoints],
+  );
+  const tasksLine = useMemo(
+    () => buildMonotonePath(tasksPoints),
+    [tasksPoints],
+  );
+  const tickInterval = computeTickInterval(data.length, 6);
+  const hovered =
+    hoverIdx !== null && hoverIdx < data.length ? data[hoverIdx] : null;
+  const hoveredX =
+    hoverIdx !== null && hoverIdx < hoursPoints.length
+      ? hoursPoints[hoverIdx].x
+      : null;
+
+  return (
+    <div ref={ref} className="relative w-full min-w-0 h-[220px]">
+      {hovered && hoveredX !== null && (
+        <div
+          className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs shadow-sm"
+          style={{
+            left: `${Math.max(16, Math.min(84, (hoveredX / width) * 100))}%`,
+          }}
+        >
+          <div className="font-mono text-[11px] text-foreground mb-1">
+            {safeFormatDate(hovered.date, "MMM d")}
+          </div>
+          <div className="text-muted-foreground">
+            Focus Hours:{" "}
+            <strong className="font-mono text-foreground">
+              {hovered.focusHours}h
+            </strong>
+          </div>
+          <div className="text-muted-foreground">
+            Tasks Completed:{" "}
+            <strong className="font-mono text-foreground">
+              {hovered.tasksCompleted}
+            </strong>
+          </div>
+        </div>
+      )}
+      <svg
+        data-testid="composed-chart"
+        width="100%"
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        className="block select-none"
+        onMouseMove={(e) =>
+          setHoverIdx(
+            resolveIndexFromClientX(
+              e.clientX,
+              e.currentTarget,
+              width,
+              padLeft,
+              plotWidth,
+              data.length,
+            ),
+          )
+        }
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        {hoursScale.ticks.map((tick) => {
+          const y = yForValue(tick, hoursScale.max, padTop, plotHeight);
+          return (
+            <text
+              key={`h-${tick}`}
+              x={padLeft - 6}
+              y={y + 3}
+              textAnchor="end"
+              fill="hsl(var(--muted-foreground))"
+              fontSize={11}
+            >
+              {tick}h
+            </text>
+          );
+        })}
+        {tasksScale.ticks.map((tick) => {
+          const y = yForValue(tick, tasksScale.max, padTop, plotHeight);
+          return (
+            <text
+              key={`t-${tick}`}
+              x={width - padRight + 6}
+              y={y + 3}
+              textAnchor="start"
+              fill="hsl(var(--muted-foreground))"
+              fontSize={11}
+            >
+              {tick}
+            </text>
+          );
+        })}
+        {data.map((d, i) => {
+          if (i % (tickInterval + 1) !== 0) return null;
+          const x = xForIndex(i, data.length, padLeft, plotWidth);
+          return (
+            <text
+              key={d.date}
+              x={x}
+              y={height - 6}
+              textAnchor="middle"
+              fill="hsl(var(--muted-foreground))"
+              fontSize={11}
+            >
+              {safeFormatDate(d.date, "MMM d")}
+            </text>
+          );
+        })}
+        <path
+          data-testid="line"
+          d={hoursLine}
+          fill="none"
+          stroke="hsl(var(--brand))"
+          strokeWidth={2}
+        />
+        <path
+          d={tasksLine}
+          fill="none"
+          stroke="hsl(var(--muted-foreground))"
+          strokeWidth={1.75}
+          strokeDasharray="4 4"
+        />
+        {hoveredX !== null && hoverIdx !== null && (
+          <g pointerEvents="none">
+            <line
+              x1={hoveredX}
+              x2={hoveredX}
+              y1={padTop}
+              y2={baselineY}
+              stroke="hsl(var(--border))"
+              strokeDasharray="2 2"
+            />
+            <circle
+              cx={hoveredX}
+              cy={hoursPoints[hoverIdx].y}
+              r={4}
+              fill="hsl(var(--brand))"
+            />
+            <circle
+              cx={hoveredX}
+              cy={tasksPoints[hoverIdx].y}
+              r={4}
+              fill="hsl(var(--muted-foreground))"
+            />
+          </g>
+        )}
+      </svg>
+    </div>
   );
 }
 
@@ -309,7 +671,6 @@ export function MetricsDashboard({
           </Card>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Chart 1: Daily Active Devices */}
             <Card className="p-6 border-border/60 bg-card space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -332,52 +693,9 @@ export function MetricsDashboard({
                 </div>
               </div>
 
-              <div className="w-full min-w-0 h-[220px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={filteredTrends}
-                    margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-                  >
-                    <XAxis
-                      dataKey="date"
-                      {...CHART_AXIS_PROPS}
-                      minTickGap={20}
-                      tickFormatter={(d: string) => safeFormatDate(d, "MMM d")}
-                    />
-                    <YAxis
-                      {...CHART_AXIS_PROPS}
-                      width={30}
-                      allowDecimals={false}
-                    />
-                    <Tooltip {...CHART_TOOLTIP_PROPS} />
-                    <Area
-                      type="monotone"
-                      dataKey="pwaDevices"
-                      name="PWA Devices"
-                      stackId="1"
-                      stroke="hsl(var(--brand))"
-                      fill="hsl(var(--brand))"
-                      fillOpacity={0.25}
-                      strokeWidth={1.75}
-                      isAnimationActive={false}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="browserDevices"
-                      name="Browser Devices"
-                      stackId="1"
-                      stroke="hsl(var(--muted-foreground))"
-                      fill="hsl(var(--muted-foreground))"
-                      fillOpacity={0.15}
-                      strokeWidth={1.75}
-                      isAnimationActive={false}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
+              <DailyDevicesChart data={filteredTrends} />
             </Card>
 
-            {/* Chart 2: Task Throughput & Focus Hours */}
             <Card className="p-6 border-border/60 bg-card space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -400,58 +718,7 @@ export function MetricsDashboard({
                 </div>
               </div>
 
-              <div className="w-full min-w-0 h-[220px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart
-                    data={filteredTrends}
-                    margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-                  >
-                    <XAxis
-                      dataKey="date"
-                      {...CHART_AXIS_PROPS}
-                      minTickGap={20}
-                      tickFormatter={(d: string) => safeFormatDate(d, "MMM d")}
-                    />
-                    <YAxis
-                      yAxisId="hours"
-                      {...CHART_AXIS_PROPS}
-                      width={32}
-                      tickFormatter={(v) => `${v}h`}
-                    />
-                    <YAxis
-                      yAxisId="tasks"
-                      orientation="right"
-                      {...CHART_AXIS_PROPS}
-                      width={28}
-                      allowDecimals={false}
-                    />
-                    <Tooltip {...CHART_TOOLTIP_PROPS} />
-                    <Line
-                      yAxisId="hours"
-                      type="monotone"
-                      dataKey="focusHours"
-                      name="Focus Hours"
-                      stroke="hsl(var(--brand))"
-                      strokeWidth={2}
-                      dot={false}
-                      activeDot={{ r: 4 }}
-                      isAnimationActive={false}
-                    />
-                    <Line
-                      yAxisId="tasks"
-                      type="monotone"
-                      dataKey="tasksCompleted"
-                      name="Tasks Completed"
-                      stroke="hsl(var(--muted-foreground))"
-                      strokeWidth={1.75}
-                      strokeDasharray="4 4"
-                      dot={false}
-                      activeDot={{ r: 4 }}
-                      isAnimationActive={false}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
+              <ThroughputFocusChart data={filteredTrends} />
             </Card>
           </div>
         )}

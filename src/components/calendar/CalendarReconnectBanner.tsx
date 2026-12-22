@@ -184,6 +184,7 @@ export function CalendarReconnectBanner() {
             setEditingConnectionId(conn.connectionId);
             setEditingLabel(conn.label);
             setError(null);
+            setUsername("");
             setPassword("");
           }}
         />
@@ -209,7 +210,12 @@ export function CalendarReconnectBanner() {
       <ResponsiveDialog
         open={editingConnectionId !== null}
         onOpenChange={(open) => {
-          if (!open) setEditingConnectionId(null);
+          if (!open) {
+            setEditingConnectionId(null);
+            setUsername("");
+            setPassword("");
+            setError(null);
+          }
         }}
       >
         <ResponsiveDialogContent className="sm:max-w-md border-border/80 shadow-none">

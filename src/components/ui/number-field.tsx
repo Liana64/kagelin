@@ -1,23 +1,36 @@
 "use client";
 
 import * as React from "react";
-import { NumberField as BaseNumberField } from "@base-ui/react/number-field";
 import { Minus, Plus } from "lucide-react";
 import { useHaptic } from "@/lib/hooks/useHaptic";
 import { cn } from "@/lib/utils";
 
+export interface NumberFieldChangeDetails {
+  reason:
+    | "increment-press"
+    | "decrement-press"
+    | "keyboard"
+    | "input-change"
+    | "input-blur"
+    | "input-clear";
+}
+
 export interface NumberFieldProps extends Omit<
-  BaseNumberField.Root.Props,
-  "value" | "onValueChange" | "children"
+  React.HTMLAttributes<HTMLDivElement>,
+  "onChange"
 > {
   value?: number | null;
   onValueChange?: (
     value: number | null,
-    eventDetails: BaseNumberField.Root.ChangeEventDetails,
+    eventDetails: NumberFieldChangeDetails,
   ) => void;
-  /** Controls display of decrement/increment buttons. Defaults to true. */
+  min?: number;
+  max?: number;
+  step?: number;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  allowOutOfRange?: boolean;
   showSteppers?: boolean;
-  /** Controls enablement of desktop scrub area. Defaults to true. */
   scrub?: boolean;
   placeholder?: string;
   "aria-label"?: string;
@@ -27,11 +40,23 @@ export interface NumberFieldProps extends Omit<
   inputClassName?: string;
 }
 
+function clampValue(num: number, min?: number, max?: number): number {
+  let result = num;
+  if (min !== undefined && result < min) result = min;
+  if (max !== undefined && result > max) result = max;
+  return result;
+}
+
+function roundStep(num: number): number {
+  return Math.round(num * 1e9) / 1e9;
+}
+
 export function NumberField({
+  id,
   value,
   onValueChange,
   showSteppers = true,
-  scrub = true,
+  scrub: _scrub,
   placeholder,
   "aria-label": ariaLabel,
   decrementAriaLabel = "Decrease value",
@@ -43,87 +68,186 @@ export function NumberField({
   step = 1,
   disabled,
   autoFocus,
+  allowOutOfRange = false,
   ...rootProps
 }: NumberFieldProps) {
   const { trigger } = useHaptic();
+  const [draftText, setDraftText] = React.useState<string | null>(null);
+  const [prevValue, setPrevValue] = React.useState(value);
+  const [lastEmitted, setLastEmitted] = React.useState<
+    number | null | undefined
+  >(value);
 
-  const handleValueChange: BaseNumberField.Root.Props["onValueChange"] = (
-    nextVal,
-    eventDetails,
-  ) => {
-    // Trigger tick haptic on button/keyboard/scrub step changes
-    if (
-      eventDetails.reason === "increment-press" ||
-      eventDetails.reason === "decrement-press" ||
-      eventDetails.reason === "keyboard" ||
-      eventDetails.reason === "scrub" ||
-      eventDetails.reason === "wheel"
-    ) {
-      trigger("tick");
+  if (prevValue !== value) {
+    setPrevValue(value);
+    if (value !== lastEmitted) {
+      setDraftText(null);
+      setLastEmitted(value);
     }
-    onValueChange?.(nextVal, eventDetails);
+  }
+
+  const displayValue =
+    draftText !== null
+      ? draftText
+      : value == null || !Number.isFinite(value)
+        ? ""
+        : String(value);
+
+  const commitStep = (
+    delta: number,
+    reason: NumberFieldChangeDetails["reason"],
+  ) => {
+    if (disabled) return;
+    const base =
+      value != null && Number.isFinite(value)
+        ? value
+        : min !== undefined && delta > 0
+          ? min - delta
+          : 0;
+    const next = clampValue(roundStep(base + delta), min, max);
+    trigger("tick");
+    setDraftText(null);
+    setLastEmitted(next);
+    onValueChange?.(next, { reason });
   };
 
-  const inputElement = (
-    <BaseNumberField.Input
-      aria-label={ariaLabel}
-      placeholder={placeholder}
-      autoFocus={autoFocus}
-      className={cn(
-        "h-8 min-w-10 text-center text-[13px] font-medium tabular-nums text-foreground bg-transparent p-0 outline-none placeholder:text-muted-foreground/60 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
-        !showSteppers && "px-2.5",
-        inputClassName,
-      )}
-    />
-  );
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setDraftText(raw);
+    const trimmed = raw.trim();
+    if (trimmed === "") {
+      setLastEmitted(null);
+      onValueChange?.(null, { reason: "input-clear" });
+      return;
+    }
+    if (trimmed === "-" || trimmed === "." || trimmed === "-.") return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    const next = allowOutOfRange ? parsed : clampValue(parsed, min, max);
+    setLastEmitted(next);
+    onValueChange?.(next, { reason: "input-change" });
+  };
+
+  const handleBlur = () => {
+    if (draftText === null) return;
+    const trimmed = draftText.trim();
+    setDraftText(null);
+    if (trimmed === "") {
+      if (value != null) {
+        setLastEmitted(null);
+        onValueChange?.(null, { reason: "input-blur" });
+      }
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = clampValue(parsed, min, max);
+    if (clamped !== value) {
+      setLastEmitted(clamped);
+      onValueChange?.(clamped, { reason: "input-blur" });
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
+    switch (e.key) {
+      case "ArrowUp":
+        e.preventDefault();
+        commitStep(step, "keyboard");
+        break;
+      case "ArrowDown":
+        e.preventDefault();
+        commitStep(-step, "keyboard");
+        break;
+      case "PageUp":
+        e.preventDefault();
+        commitStep(step * 10, "keyboard");
+        break;
+      case "PageDown":
+        e.preventDefault();
+        commitStep(-step * 10, "keyboard");
+        break;
+      case "Home":
+        if (min !== undefined) {
+          e.preventDefault();
+          trigger("tick");
+          setDraftText(null);
+          onValueChange?.(min, { reason: "keyboard" });
+        }
+        break;
+      case "End":
+        if (max !== undefined) {
+          e.preventDefault();
+          trigger("tick");
+          setDraftText(null);
+          onValueChange?.(max, { reason: "keyboard" });
+        }
+        break;
+    }
+  };
+
+  const atMin =
+    disabled || (min !== undefined && value != null && value <= min);
+  const atMax =
+    disabled || (max !== undefined && value != null && value >= max);
 
   return (
-    <BaseNumberField.Root
-      value={value}
-      onValueChange={handleValueChange}
-      min={min}
-      max={max}
-      step={step}
-      disabled={disabled}
-      className={cn("inline-flex items-center", className)}
-      {...rootProps}
-    >
-      <BaseNumberField.Group
+    <div className={cn("inline-flex items-center", className)} {...rootProps}>
+      <div
         className={cn(
           "inline-flex items-center h-8 rounded-lg border border-border/40 bg-secondary/10 transition-colors focus-within:border-border/60 focus-within:ring-1 focus-within:ring-brand/40",
           disabled && "opacity-50 pointer-events-none",
         )}
       >
         {showSteppers && (
-          <BaseNumberField.Decrement
+          <button
+            type="button"
             aria-label={decrementAriaLabel}
+            disabled={atMin}
+            onClick={() => commitStep(-step, "decrement-press")}
             className="h-8 w-8 flex items-center justify-center rounded-l-lg text-muted-foreground transition-seijaku-fast hover:text-foreground hover:bg-secondary/40 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
           >
             <Minus className="h-3.5 w-3.5" strokeWidth={2.25} />
-          </BaseNumberField.Decrement>
+          </button>
         )}
 
-        {scrub ? (
-          <BaseNumberField.ScrubArea
-            direction="horizontal"
-            className="relative flex items-center cursor-ew-resize"
-          >
-            {inputElement}
-            <BaseNumberField.ScrubAreaCursor className="hidden" />
-          </BaseNumberField.ScrubArea>
-        ) : (
-          inputElement
-        )}
+        <input
+          id={id}
+          type="text"
+          role="spinbutton"
+          inputMode="decimal"
+          aria-label={ariaLabel}
+          aria-valuenow={
+            value != null && Number.isFinite(value) ? value : undefined
+          }
+          aria-valuemin={min}
+          aria-valuemax={max}
+          value={displayValue}
+          placeholder={placeholder}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          onChange={handleChange}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          className={cn(
+            "h-8 min-w-10 text-center text-[13px] font-medium tabular-nums text-foreground bg-transparent p-0 outline-none placeholder:text-muted-foreground/60",
+            !showSteppers && "px-2.5",
+            inputClassName,
+          )}
+        />
 
         {showSteppers && (
-          <BaseNumberField.Increment
+          <button
+            type="button"
             aria-label={incrementAriaLabel}
+            disabled={atMax}
+            onClick={() => commitStep(step, "increment-press")}
             className="h-8 w-8 flex items-center justify-center rounded-r-lg text-muted-foreground transition-seijaku-fast hover:text-foreground hover:bg-secondary/40 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
-          </BaseNumberField.Increment>
+          </button>
         )}
-      </BaseNumberField.Group>
-    </BaseNumberField.Root>
+      </div>
+    </div>
   );
 }

@@ -68,16 +68,24 @@ class MicrosoftGraphAdapter implements SyncAdapter {
       throw new Error("Adapter not initialized");
     }
 
-    const response = await fetch(`${MS_GRAPH_API}/me/calendars`, {
-      headers: { Authorization: `Bearer ${this.accessToken}` },
-    });
+    const items: MicrosoftCalendarListItem[] = [];
+    let nextUrl: string | undefined = `${MS_GRAPH_API}/me/calendars`;
+    while (nextUrl) {
+      const response: Response = await fetch(assertMsGraphUrl(nextUrl), {
+        headers: { Authorization: `Bearer ${this.accessToken}` },
+      });
 
-    if (!response.ok) {
-      throw new Error(`Failed to list calendars: ${response.status}`);
+      if (!response.ok) {
+        throw new Error(`Failed to list calendars: ${response.status}`);
+      }
+
+      const data = (await response.json()) as Record<string, unknown>;
+      items.push(...((data.value as MicrosoftCalendarListItem[]) || []));
+      nextUrl =
+        typeof data["@odata.nextLink"] === "string"
+          ? data["@odata.nextLink"]
+          : undefined;
     }
-
-    const data = await response.json();
-    const items: MicrosoftCalendarListItem[] = data.value || [];
 
     return items.map((cal) => ({
       url: cal.id, // MS Graph uses calendar ID
@@ -107,36 +115,53 @@ class MicrosoftGraphAdapter implements SyncAdapter {
       Date.now() + futureDays * 24 * 60 * 60 * 1000,
     ).toISOString();
 
-    // Use calendarView for time-windowed query
-    const url = `${MS_GRAPH_API}/me/calendars/${calendarId}/calendarView?startDateTime=${encodeURIComponent(startDateTime)}&endDateTime=${encodeURIComponent(endDateTime)}`;
+    // Use calendarView for time-windowed query, following @odata.nextLink pages.
+    const allEvents: Record<string, unknown>[] = [];
+    let nextViewUrl: string | undefined =
+      `${MS_GRAPH_API}/me/calendars/${calendarId}/calendarView?startDateTime=${encodeURIComponent(startDateTime)}&endDateTime=${encodeURIComponent(endDateTime)}&$top=250`;
 
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${this.accessToken}`,
-        Prefer: 'outlook.timezone="UTC"',
-      },
-    });
+    while (nextViewUrl) {
+      const response: Response = await fetch(assertMsGraphUrl(nextViewUrl), {
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+          Prefer: 'outlook.timezone="UTC"',
+        },
+      });
 
-    if (!response.ok) {
-      throw new Error(`Failed to fetch events: ${response.status}`);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch events: ${response.status}`);
+      }
+
+      const data = (await response.json()) as Record<string, unknown>;
+      allEvents.push(...((data.value as Record<string, unknown>[]) || []));
+      nextViewUrl =
+        typeof data["@odata.nextLink"] === "string"
+          ? data["@odata.nextLink"]
+          : undefined;
     }
 
-    const data = await response.json();
-
-    // Get delta link for incremental sync
-    const deltaUrl = `${MS_GRAPH_API}/me/calendars/${calendarId}/events/delta`;
-    const deltaResponse = await fetch(deltaUrl, {
-      headers: { Authorization: `Bearer ${this.accessToken}` },
-    });
-
+    // Drain events/delta pages to obtain final @odata.deltaLink for incremental sync.
+    let deltaUrl: string | undefined =
+      `${MS_GRAPH_API}/me/calendars/${calendarId}/events/delta?$select=id`;
     let deltaLink = "";
-    if (deltaResponse.ok) {
-      const deltaData = await deltaResponse.json();
-      deltaLink = deltaData["@odata.deltaLink"] || "";
+    while (deltaUrl) {
+      const deltaResponse: Response = await fetch(assertMsGraphUrl(deltaUrl), {
+        headers: { Authorization: `Bearer ${this.accessToken}` },
+      });
+      if (!deltaResponse.ok) break;
+      const deltaData = (await deltaResponse.json()) as Record<string, unknown>;
+      if (typeof deltaData["@odata.deltaLink"] === "string") {
+        deltaLink = deltaData["@odata.deltaLink"];
+        break;
+      }
+      deltaUrl =
+        typeof deltaData["@odata.nextLink"] === "string"
+          ? deltaData["@odata.nextLink"]
+          : undefined;
     }
 
     return {
-      events: (data.value || []).map((item: Record<string, unknown>) => ({
+      events: allEvents.map((item) => ({
         remoteId: item.id as string,
         etag: (item["@odata.etag"] as string) || "",
         data: item,
@@ -153,39 +178,52 @@ class MicrosoftGraphAdapter implements SyncAdapter {
       throw new Error("Adapter not initialized");
     }
 
-    const safeUrl = assertMsGraphUrl(syncToken);
-    const response = await fetch(safeUrl, {
-      headers: {
-        Authorization: `Bearer ${this.accessToken}`,
-        Prefer: 'outlook.timezone="UTC"',
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 410) {
-        throw new Error("SYNC_TOKEN_EXPIRED");
-      }
-      throw new Error(`Incremental sync failed: ${response.status}`);
-    }
-
-    const data = await response.json();
-    const items = data.value || [];
-
     const deleted: string[] = [];
     const updated: RemoteEvent[] = [];
+    let nextUrl: string | undefined = syncToken;
+    let newSyncToken = syncToken;
 
-    for (const item of items) {
-      if (item["@removed"]) {
-        deleted.push(item.id as string);
+    while (nextUrl) {
+      const safeUrl = assertMsGraphUrl(nextUrl);
+      const response = await fetch(safeUrl, {
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+          Prefer: 'outlook.timezone="UTC"',
+        },
+      });
+
+      if (!response.ok) {
+        if (response.status === 410) {
+          throw new Error("SYNC_TOKEN_EXPIRED");
+        }
+        throw new Error(`Incremental sync failed: ${response.status}`);
+      }
+
+      const data = await response.json();
+      const items = data.value || [];
+
+      for (const item of items) {
+        if (item["@removed"]) {
+          deleted.push(item.id as string);
+        } else {
+          updated.push({
+            remoteId: item.id as string,
+            etag: (item["@odata.etag"] as string) || "",
+            data: item,
+            updatedAt: item.lastModifiedDateTime
+              ? new Date(item.lastModifiedDateTime as string)
+              : undefined,
+          });
+        }
+      }
+
+      if (typeof data["@odata.deltaLink"] === "string") {
+        newSyncToken = data["@odata.deltaLink"];
+        nextUrl = undefined;
+      } else if (typeof data["@odata.nextLink"] === "string") {
+        nextUrl = data["@odata.nextLink"];
       } else {
-        updated.push({
-          remoteId: item.id as string,
-          etag: (item["@odata.etag"] as string) || "",
-          data: item,
-          updatedAt: item.lastModifiedDateTime
-            ? new Date(item.lastModifiedDateTime as string)
-            : undefined,
-        });
+        nextUrl = undefined;
       }
     }
 
@@ -193,7 +231,7 @@ class MicrosoftGraphAdapter implements SyncAdapter {
       created: [],
       updated,
       deleted,
-      newSyncToken: data["@odata.deltaLink"] || syncToken,
+      newSyncToken,
     };
   }
 
@@ -294,12 +332,17 @@ class MicrosoftGraphAdapter implements SyncAdapter {
 
     const allDay = (msEvent.isAllDay as boolean) || false;
 
+    const ensureUtcSuffix = (dt: string) =>
+      /(?:Z|[+-]\d{2}:\d{2})$/i.test(dt) ? dt : `${dt}Z`;
+
     return {
       title: (msEvent.subject as string) || "Untitled Event",
       description: msEvent.bodyPreview as string | undefined,
       location: (msEvent.location as Record<string, string>)?.displayName,
-      start_time: start.dateTime + "Z", // MS Graph uses UTC
-      end_time: end?.dateTime ? end.dateTime + "Z" : start.dateTime + "Z",
+      start_time: ensureUtcSuffix(start.dateTime),
+      end_time: end?.dateTime
+        ? ensureUtcSuffix(end.dateTime)
+        : ensureUtcSuffix(start.dateTime),
       all_day: allDay,
       metadata: {
         ms_event_id: msEvent.id,
@@ -312,24 +355,40 @@ class MicrosoftGraphAdapter implements SyncAdapter {
   private toMicrosoftEvent(event: CalendarEvent): Record<string, unknown> {
     const msEvent: Record<string, unknown> = {
       subject: event.title,
-      body: event.description
-        ? {
-            contentType: "text",
-            content: event.description,
-          }
-        : undefined,
+      body: {
+        contentType: "text",
+        content: event.description ?? "",
+      },
+      location: { displayName: event.location ?? "" },
       isAllDay: event.all_day,
     };
 
-    if (event.location) {
-      msEvent.location = { displayName: event.location };
+    const stripOffset = (iso: string) =>
+      iso.replace(/(?:Z|[+-]\d{2}:\d{2})$/i, "");
+
+    if (event.all_day) {
+      const startDay = event.start_time.slice(0, 10);
+      const endDayRaw = event.end_time.slice(0, 10);
+      const endDate = new Date(`${endDayRaw}T00:00:00Z`);
+      // MS Graph requires exclusive midnight end >= start + 1 day for isAllDay: true.
+      if (endDayRaw <= startDay || !event.end_time.includes("T00:00:00")) {
+        endDate.setUTCDate(endDate.getUTCDate() + 1);
+      }
+      msEvent.start = { dateTime: `${startDay}T00:00:00`, timeZone: "UTC" };
+      msEvent.end = {
+        dateTime: `${endDate.toISOString().slice(0, 10)}T00:00:00`,
+        timeZone: "UTC",
+      };
+    } else {
+      msEvent.start = {
+        dateTime: stripOffset(event.start_time),
+        timeZone: "UTC",
+      };
+      msEvent.end = {
+        dateTime: stripOffset(event.end_time),
+        timeZone: "UTC",
+      };
     }
-
-    const startTime = event.start_time.replace("Z", "");
-    const endTime = event.end_time.replace("Z", "");
-
-    msEvent.start = { dateTime: startTime, timeZone: "UTC" };
-    msEvent.end = { dateTime: endTime, timeZone: "UTC" };
 
     return msEvent;
   }

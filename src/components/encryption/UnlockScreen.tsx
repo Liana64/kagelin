@@ -20,6 +20,7 @@ import {
   unlockWithPassphrase,
   unlockWithRecoveryCode,
 } from "@/lib/crypto/keyManager";
+import { keyStore } from "@/lib/crypto/keyStore";
 
 export function UnlockScreen({
   userId,
@@ -50,9 +51,13 @@ export function UnlockScreen({
         onUnlocked();
       } else {
         await unlockWithRecoveryCode(userId, value);
-        // Recovery codes are single-use.
-        const code = await reissueRecoveryCode(userId);
-        setNewRecoveryCode(code);
+        try {
+          const code = await reissueRecoveryCode(userId);
+          setNewRecoveryCode(code);
+        } catch (reissueErr) {
+          await keyStore.clear();
+          throw reissueErr;
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't unlock.");

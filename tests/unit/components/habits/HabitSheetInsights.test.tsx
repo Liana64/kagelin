@@ -64,20 +64,6 @@ vi.mock("../tasks/shared/TaskDatePicker", () => ({
   TaskDatePicker: () => <div data-testid="date-picker">Date Picker</div>,
 }));
 
-vi.mock("recharts", () => ({
-  AreaChart: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  Area: () => null,
-  CartesianGrid: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-  Tooltip: () => null,
-  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
-
 const mockHabit = {
   id: "1",
   name: "Exercise",

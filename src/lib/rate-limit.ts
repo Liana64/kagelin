@@ -68,6 +68,7 @@ export async function checkRateLimit(
     const earliest = validTimestamps[0] ?? now;
     const reset = earliest + config.windowMs;
 
+    requestBuckets.delete(key);
     requestBuckets.set(key, validTimestamps);
     return {
       allowed: false,
@@ -78,6 +79,7 @@ export async function checkRateLimit(
   }
 
   validTimestamps.push(now);
+  requestBuckets.delete(key);
   requestBuckets.set(key, validTimestamps);
 
   if (requestBuckets.size > MAX_STORED_KEYS) {
@@ -122,7 +124,11 @@ export function getClientIp(
   }
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {
-    const ip = forwardedFor.split(",")[0]?.trim();
+    const parts = forwardedFor
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const ip = parts[parts.length - 1];
     if (ip) return ip;
   }
   return (

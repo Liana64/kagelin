@@ -147,6 +147,45 @@ describe("wrapMasterKey / unwrapMasterKey", () => {
     expect(unwrappedByPassphrase).toEqual(masterKey);
     expect(unwrappedByRecovery).toEqual(masterKey);
   });
+
+  it("binds key wrappers to userId, purpose, and keyId via AAD when context is provided", async () => {
+    const masterKey = await generateMasterKey();
+    const wrappingKey = await generateMasterKey();
+    const ctx = {
+      userId: "user-1",
+      purpose: "passphrase" as const,
+      keyId: "2",
+    };
+
+    const wrapped = await wrapMasterKey(masterKey, wrappingKey, ctx);
+    expect(wrapped.startsWith("xchacha20poly1305-v2:2:")).toBe(true);
+    expect(await unwrapMasterKey(wrapped, wrappingKey, ctx)).toEqual(masterKey);
+
+    await expect(
+      unwrapMasterKey(wrapped, wrappingKey, { ...ctx, userId: "user-2" }),
+    ).rejects.toThrow();
+    await expect(
+      unwrapMasterKey(wrapped, wrappingKey, { ...ctx, purpose: "recovery" }),
+    ).rejects.toThrow();
+    await expect(
+      unwrapMasterKey(wrapped, wrappingKey, { ...ctx, keyId: "1" }),
+    ).rejects.toThrow();
+    await expect(unwrapMasterKey(wrapped, wrappingKey)).rejects.toThrow();
+  });
+
+  it("remains backward compatible with legacy v1 key wrappers when context is supplied on unwrap", async () => {
+    const masterKey = await generateMasterKey();
+    const wrappingKey = await generateMasterKey();
+    const legacyWrapped = await wrapMasterKey(masterKey, wrappingKey);
+
+    expect(
+      await unwrapMasterKey(legacyWrapped, wrappingKey, {
+        userId: "user-1",
+        purpose: "passphrase",
+        keyId: "1",
+      }),
+    ).toEqual(masterKey);
+  });
 }, 20000);
 
 describe("generateRecoveryCode / normalizeRecoveryCode", () => {

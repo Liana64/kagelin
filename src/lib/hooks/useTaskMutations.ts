@@ -631,14 +631,26 @@ export function useDeleteTask() {
 
       trigger("success");
 
+      let undone = false;
       const undoAction = async () => {
+        if (undone) return;
+        undone = true;
         useUiStore.getState().setLastUndoAction(null);
         if (isGuestMode) {
           mockStore.addTask({
             ...taskToRestore,
             content: requireReadable(taskToRestore.content),
           });
-          queryClient.invalidateQueries({ queryKey: ["tasks"] });
+          for (const sub of subtasksToRestore) {
+            mockStore.addTask({
+              ...sub,
+              content: requireReadable(sub.content),
+            });
+          }
+          invalidateTaskCaches(queryClient);
+          queryClient.invalidateQueries({
+            queryKey: ["subtasks", taskToRestore.id],
+          });
           if (taskToRestore.parent_id) {
             queryClient.invalidateQueries({
               queryKey: ["subtasks", taskToRestore.parent_id],

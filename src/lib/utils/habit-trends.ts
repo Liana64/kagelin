@@ -32,16 +32,16 @@ export function formatHabitFrequencyLabel(
   const days = habit.frequency_days;
   const period = habit.frequency_period;
 
-  if (days != null && days > 1) {
-    return count === 1 ? `Every ${days} days` : `${count}× / ${days} days`;
-  }
-
-  if (period === "week" || days === 7) {
+  if (days === 7 || (days == null && period === "week")) {
     return `${count}× / week`;
   }
 
-  if (period === "month" || days === 30) {
+  if (days === 30 || (days == null && period === "month")) {
     return `${count}× / month`;
+  }
+
+  if (days != null && days > 1) {
+    return count === 1 ? `Every ${days} days` : `${count}× / ${days} days`;
   }
 
   if (count === 1) {

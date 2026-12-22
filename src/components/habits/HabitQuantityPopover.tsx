@@ -133,7 +133,10 @@ export function HabitQuantityPopover({
     return (
       <ResponsiveDialog open={open} onOpenChange={handleOpenChange}>
         <ResponsiveDialogTrigger asChild>{children}</ResponsiveDialogTrigger>
-        <ResponsiveDialogContent className="px-4 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] flex flex-col gap-4">
+        <ResponsiveDialogContent
+          onClick={(e) => e.stopPropagation()}
+          className="px-4 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] flex flex-col gap-4"
+        >
           <ResponsiveDialogHeader className="p-0 pt-2 text-left">
             <ResponsiveDialogTitle className="text-[16px] font-semibold tracking-tight text-foreground">
               {unit ? `Log ${unit}` : "Log amount"}

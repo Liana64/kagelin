@@ -171,11 +171,13 @@ export function useGoogleTasksImport() {
   ): Promise<GoogleTasksImportPreview | null> => {
     let accessToken = token;
 
+    let returnedFromOAuth = false;
     if (!accessToken) {
       if (
         typeof window !== "undefined" &&
         window.location.search.includes("connected=google_tasks")
       ) {
+        returnedFromOAuth = true;
         try {
           const res = await fetch("/api/calendar/token?provider=google_tasks");
           if (res.ok) {
@@ -188,10 +190,26 @@ export function useGoogleTasksImport() {
             importStage: "token_fetch",
           });
         }
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("connected")) {
+          url.searchParams.delete("connected");
+          window.history.replaceState(
+            window.history.state ?? {},
+            "",
+            url.pathname + (url.search ? url.search : ""),
+          );
+        }
       }
     }
 
     if (!accessToken) {
+      if (returnedFromOAuth) {
+        setError(
+          "Failed to retrieve Google Tasks access token. Please try connecting again.",
+        );
+        setState("error");
+        return null;
+      }
       if (typeof window !== "undefined") {
         const returnTo =
           window.location.pathname + (window.location.search || "?tab=backup");
@@ -204,18 +222,6 @@ export function useGoogleTasksImport() {
         redirectToGoogleTasksOAuth(returnTo);
       }
       return null;
-    }
-
-    if (typeof window !== "undefined" && window.location.search) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has("connected")) {
-        url.searchParams.delete("connected");
-        window.history.replaceState(
-          {},
-          "",
-          url.pathname + (url.search ? url.search : ""),
-        );
-      }
     }
 
     try {

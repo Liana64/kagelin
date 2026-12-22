@@ -48,14 +48,17 @@ export async function parseBackupZip(blob: Blob): Promise<BackupData> {
   }
 
   try {
+    let foundBackupEntry = false;
     const files = unzipSync(uint8, {
       filter(file) {
-        if (!isBackupJsonEntry(file.name)) return false;
-        if (file.originalSize > MAX_BACKUP_JSON_BYTES) {
+        if (foundBackupEntry || !isBackupJsonEntry(file.name)) return false;
+        const effectiveSize = Math.max(file.originalSize, file.size);
+        if (effectiveSize > MAX_BACKUP_JSON_BYTES) {
           throw new Error(
             "Invalid backup archive: backup.json exceeds size limit",
           );
         }
+        foundBackupEntry = true;
         return true;
       },
     });
@@ -63,6 +66,11 @@ export async function parseBackupZip(blob: Blob): Promise<BackupData> {
     let backupJsonRaw: Uint8Array | undefined;
     for (const [name, data] of Object.entries(files)) {
       if (isBackupJsonEntry(name) && data.length > 0) {
+        if (data.byteLength > MAX_BACKUP_JSON_BYTES) {
+          throw new Error(
+            "Invalid backup archive: backup.json exceeds size limit",
+          );
+        }
         backupJsonRaw = data;
         break;
       }
@@ -77,6 +85,11 @@ export async function parseBackupZip(blob: Blob): Promise<BackupData> {
 
     if (!data.metadata?.version) {
       throw new Error("Invalid backup format: missing version");
+    }
+    if (data.metadata.version !== 1 && data.metadata.version !== 2) {
+      throw new Error(
+        `Unsupported backup version: ${String(data.metadata.version)}`,
+      );
     }
 
     return normalizeBackupData(data);

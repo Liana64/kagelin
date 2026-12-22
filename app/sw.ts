@@ -97,7 +97,8 @@ const isSensitiveApiOrAuth = (pathname: string) =>
   pathname.startsWith("/api/") || pathname.startsWith("/auth/");
 
 const apiV1Route: RuntimeCaching = {
-  matcher: ({ url }) => isSensitiveApiOrAuth(url.pathname),
+  matcher: ({ sameOrigin, url }) =>
+    !sameOrigin || isSensitiveApiOrAuth(url.pathname),
   handler: new NetworkOnly(),
 };
 
@@ -113,7 +114,8 @@ const finalCache: RuntimeCaching[] = [
     return !isCatchAll;
   }),
   {
-    matcher: ({ url }) => !isSensitiveApiOrAuth(url.pathname),
+    matcher: ({ sameOrigin, url }) =>
+      sameOrigin && !isSensitiveApiOrAuth(url.pathname),
     method: "GET",
     handler: new NetworkFirst({
       cacheName: "others",

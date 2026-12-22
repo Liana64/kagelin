@@ -8,65 +8,6 @@ import type { Habit, HabitEntry } from "@/lib/types/habit";
 vi.mock("@/lib/hooks/useIsMobile");
 vi.mock("@/lib/hooks/useHaptic");
 
-vi.mock("recharts", () => ({
-  AreaChart: ({
-    children,
-    onMouseMove,
-    onTouchStart,
-    onTouchMove,
-    onMouseLeave,
-    onTouchEnd,
-  }: {
-    children: React.ReactNode;
-    onMouseMove?: (state: { activeTooltipIndex?: number }) => void;
-    onTouchStart?: (state: { activeTooltipIndex?: number }) => void;
-    onTouchMove?: (state: { activeTooltipIndex?: number }) => void;
-    onMouseLeave?: () => void;
-    onTouchEnd?: () => void;
-  }) => (
-    <svg
-      data-testid="area-chart"
-      onMouseMove={() => onMouseMove?.({ activeTooltipIndex: 0 })}
-      onTouchStart={() => onTouchStart?.({ activeTooltipIndex: 0 })}
-      onTouchMove={() => onTouchMove?.({ activeTooltipIndex: 0 })}
-      onMouseLeave={onMouseLeave}
-      onTouchEnd={onTouchEnd}
-    >
-      {children}
-    </svg>
-  ),
-  Area: ({
-    fill,
-    stroke,
-    dataKey,
-  }: {
-    fill?: string;
-    stroke?: string;
-    dataKey?: string;
-  }) => (
-    <div
-      data-testid="area"
-      data-fill={fill}
-      data-stroke={stroke}
-      data-key={dataKey}
-    />
-  ),
-  CartesianGrid: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-  Tooltip: ({ content }: { content?: unknown }) => (
-    <div
-      data-testid="chart-tooltip"
-      data-has-null-content={
-        typeof content === "function" && (content as () => unknown)() === null
-      }
-    />
-  ),
-  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
-
 function entry(date: string, value: number): HabitEntry {
   return {
     id: `e-${date}`,
@@ -193,12 +134,11 @@ describe("HabitScoreChart", () => {
     );
   });
 
-  it("suppresses the floating Recharts tooltip", () => {
+  it("uses only the pinned header readout without rendering a floating tooltip", () => {
     const entries = [entry("2026-06-10", 1)];
     render(<HabitScoreChart habit={dailyHabit} entries={entries} />);
 
-    const tooltip = screen.getByTestId("chart-tooltip");
-    expect(tooltip).toHaveAttribute("data-has-null-content", "true");
+    expect(screen.queryByTestId("chart-tooltip")).not.toBeInTheDocument();
   });
 
   it("updates pinned header readout during scrubbing and reverts after 2.5s", () => {

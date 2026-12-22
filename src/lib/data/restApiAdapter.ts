@@ -19,6 +19,7 @@ import {
   stripCalDavSyncState,
   type BackupData,
 } from "@/lib/backup/types";
+import { unrestorableRowIds } from "@/lib/backup/cloud-data";
 import { useLocationHistoryStore } from "@/lib/store/locationHistoryStore";
 import type {
   AuthErrorLike,
@@ -1097,8 +1098,11 @@ export function createRestApiAdapter(
       },
 
       async replaceBackup(userId, data: BackupData) {
+        const skippedIds = unrestorableRowIds(data);
+        const keep = <T extends { id: string }>(rows: T[] | undefined) =>
+          (rows ?? []).filter((r) => !skippedIds.has(r.id));
+
         await adapter.profile.clearAccountData(userId);
-        let restored = 0;
         const mapUser = <T extends Record<string, unknown>>(rows: T[]) =>
           rows.map((r) => ({ ...r, user_id: userId }));
 
@@ -1112,50 +1116,56 @@ export function createRestApiAdapter(
         const tables: Array<[string, Record<string, unknown>[]]> = [
           [
             "projects",
-            mapUser(data.projects as unknown as Record<string, unknown>[]),
+            mapUser(
+              keep(data.projects) as unknown as Record<string, unknown>[],
+            ),
           ],
           [
             "labels",
-            mapUser(
-              (data.labels ?? []) as unknown as Record<string, unknown>[],
-            ),
+            mapUser(keep(data.labels) as unknown as Record<string, unknown>[]),
           ],
           [
             "tasks",
-            mapUser(data.tasks as unknown as Record<string, unknown>[]).map(
-              stripCalDavSyncState,
-            ),
+            mapUser(
+              keep(data.tasks) as unknown as Record<string, unknown>[],
+            ).map(stripCalDavSyncState),
           ],
           [
             "task_labels",
-            (data.task_labels ?? []) as unknown as Record<string, unknown>[],
+            (data.task_labels ?? []).filter(
+              (tl) =>
+                !skippedIds.has(tl.task_id) && !skippedIds.has(tl.label_id),
+            ) as unknown as Record<string, unknown>[],
           ],
           [
             "habits",
-            mapUser(data.habits as unknown as Record<string, unknown>[]),
+            mapUser(keep(data.habits) as unknown as Record<string, unknown>[]),
           ],
           [
             "habit_entries",
-            data.habit_entries as unknown as Record<string, unknown>[],
+            keep(data.habit_entries) as unknown as Record<string, unknown>[],
           ],
           [
             "focus_logs",
-            mapUser(data.focus_logs as unknown as Record<string, unknown>[]),
+            mapUser(
+              (data.focus_logs ?? []).filter(
+                (f) => !f.task_id || !skippedIds.has(f.task_id),
+              ) as unknown as Record<string, unknown>[],
+            ),
           ],
           [
             "calendar_events",
-            mapUser(data.events as unknown as Record<string, unknown>[]).map(
-              stripCalDavSyncState,
-            ),
+            mapUser(
+              keep(data.events) as unknown as Record<string, unknown>[],
+            ).map(stripCalDavSyncState),
           ],
         ];
 
         for (const [table, rows] of tables) {
           if (rows.length === 0) continue;
           await adapter.profile.insertBackupRows(table, rows);
-          restored += rows.length;
         }
-        return restored;
+        return skippedIds.size;
       },
 
       async upsertBackupProfile(profile) {

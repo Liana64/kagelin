@@ -32,7 +32,13 @@ export function escapeCsvField(
   value: string | number | boolean | null | undefined,
 ): string {
   if (value === null || value === undefined) return "";
-  const str = String(value);
+  let str = String(value);
+  if (
+    typeof value === "string" &&
+    (/^[=+@\t\r]/.test(str) || (/^-/.test(str) && !/^-\d+(\.\d+)?$/.test(str)))
+  ) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

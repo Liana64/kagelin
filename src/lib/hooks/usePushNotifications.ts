@@ -25,7 +25,10 @@ interface UsePushNotificationsOptions {
 
 // Controller is null while a new worker activates mid-deploy.
 function serviceWorkerState(): string {
-  return navigator.serviceWorker.controller?.state ?? "uncontrolled";
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+    return "unsupported";
+  }
+  return navigator.serviceWorker?.controller?.state ?? "uncontrolled";
 }
 
 // Transient network drops are retried on the next resume.

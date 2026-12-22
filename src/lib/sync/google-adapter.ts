@@ -110,7 +110,9 @@ export class GoogleCalendarAdapter implements SyncAdapter {
     let syncToken = "";
 
     do {
-      const url = pageToken ? `${baseUrl}&pageToken=${pageToken}` : baseUrl;
+      const url = pageToken
+        ? `${baseUrl}&pageToken=${encodeURIComponent(pageToken)}`
+        : baseUrl;
       const response = await fetch(url, {
         headers: { Authorization: `Bearer ${this.accessToken}` },
       });
@@ -256,9 +258,9 @@ export class GoogleCalendarAdapter implements SyncAdapter {
     const googleEvent = this.toGoogleEvent(event);
 
     const response = await fetch(
-      `${GOOGLE_CALENDAR_API}/calendars/${calendarId}/events/${remoteId}`,
+      `${GOOGLE_CALENDAR_API}/calendars/${calendarId}/events/${encodeURIComponent(remoteId)}`,
       {
-        method: "PUT",
+        method: "PATCH",
         headers: {
           Authorization: `Bearer ${this.accessToken}`,
           "Content-Type": "application/json",
@@ -285,7 +287,7 @@ export class GoogleCalendarAdapter implements SyncAdapter {
     );
 
     const response = await fetch(
-      `${GOOGLE_CALENDAR_API}/calendars/${calendarId}/events/${remoteId}`,
+      `${GOOGLE_CALENDAR_API}/calendars/${calendarId}/events/${encodeURIComponent(remoteId)}`,
       {
         method: "DELETE",
         headers: { Authorization: `Bearer ${this.accessToken}` },

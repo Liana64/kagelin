@@ -180,13 +180,12 @@ export default function QueryProvider({
         maxAge: 1000 * 60 * 60 * 24 * 7,
       }}
       onSuccess={() => {
-        const isGuest =
-          typeof window !== "undefined" &&
-          localStorage.getItem("kanso_guest_mode") === "true";
-
         getDataAdapter()
           .auth.getSession()
           .then((session) => {
+            const isGuest =
+              typeof window !== "undefined" &&
+              localStorage.getItem("kanso_guest_mode") === "true";
             const user = session?.user;
             if (user) {
               void conflictCopyStore.hydrate();

@@ -111,7 +111,7 @@ if (require.main === module) {
     const entries = JSON.parse(fs.readFileSync(changelogFile, "utf-8"));
     const entry = entries.find((e) => e.version === version);
 
-    if (!entry || Object.keys(entry.sections).length === 0) {
+    if (!entry) {
       return;
     }
 
@@ -128,6 +128,10 @@ if (require.main === module) {
           `⚠ Could not apply curated sections for v${version} (${err.message}) — keeping raw bullets.`,
         );
       }
+      return;
+    }
+
+    if (Object.keys(entry.sections).length === 0) {
       return;
     }
 

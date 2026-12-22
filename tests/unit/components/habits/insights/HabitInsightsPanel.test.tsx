@@ -16,20 +16,6 @@ vi.mock("@/lib/hooks/useMediaQuery", () => ({
   useMediaQuery: () => false,
 }));
 
-vi.mock("recharts", () => ({
-  AreaChart: ({ children }: { children: React.ReactNode }) => (
-    <svg data-testid="area-chart">{children}</svg>
-  ),
-  Area: () => <div />,
-  CartesianGrid: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-  Tooltip: () => null,
-  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
-
 const mockHabit: Habit = {
   id: "h1",
   user_id: "u1",

@@ -10,6 +10,7 @@ vi.mock("idb-keyval", () => ({
   del: vi.fn(async (key: string) => {
     store.delete(key);
   }),
+  keys: vi.fn(async () => Array.from(store.keys())),
 }));
 
 import {
@@ -82,5 +83,33 @@ describe("raw-ics-cache", () => {
     expect(await cache.get("u1", "e1")).toBe("ICS-1");
     expect(await cache.get("u3", "e3")).toBe("ICS-3");
     expect(await cache.get("u4", "e4")).toBe("ICS-4");
+  });
+
+  it("encrypts cached ICS payloads in IndexedDB when E2EE keyStore is unlocked and returns null when locked", async () => {
+    const { keyStore } = await import("@/lib/crypto/keyStore");
+    const { generateMasterKey } = await import("@/lib/crypto/masterKey");
+    await keyStore.save("user-ics", await generateMasterKey(), "1");
+
+    const cache = createRawIcsCache();
+    const secretIcs =
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u-sec\r\nSUMMARY:Private Medical Appt\r\nEND:VEVENT\r\nEND:VCALENDAR";
+
+    try {
+      expect(await cache.set("u-sec", '"e1"', secretIcs)).toBe(true);
+      const raw = store.get(buildRawIcsCacheKey("u-sec", "e1")) as Record<
+        string,
+        unknown
+      >;
+      expect(raw.encrypted).toBe(true);
+      expect(JSON.stringify(raw)).not.toContain("Private Medical Appt");
+
+      expect(await cache.get("u-sec", '"e1"')).toBe(secretIcs);
+
+      // Once locked, encrypted cache entries fail closed as a cache miss.
+      await keyStore.clear();
+      expect(await cache.get("u-sec", '"e1"')).toBeNull();
+    } finally {
+      await keyStore.clear();
+    }
   });
 });

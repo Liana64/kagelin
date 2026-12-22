@@ -154,7 +154,10 @@ export function validateCsrfOrigin(
 
   const reqUrl = new URL(request.url);
   const scheme = isRequestHttps(request, trustProxy) ? "https" : "http";
-  const host = request.headers.get("host") ?? reqUrl.host;
+  const forwardedHost = trustProxy
+    ? request.headers.get("x-forwarded-host")?.split(",")[0]?.trim()
+    : undefined;
+  const host = forwardedHost || request.headers.get("host") || reqUrl.host;
   const expectedOrigin = `${scheme}://${host}`;
 
   const origin = request.headers.get("origin");

@@ -93,18 +93,47 @@ export async function readJsonBody(
   request: Request,
   maxBytes = MAX_JSON_BODY_BYTES,
 ): Promise<unknown> {
+  const contentType = request.headers.get("content-type");
+  if (contentType && !contentType.toLowerCase().includes("application/json")) {
+    throw new InvalidJsonError();
+  }
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     throw new PayloadTooLargeError();
   }
   let text: string;
   try {
-    text = await request.text();
-  } catch {
+    if (request.body) {
+      const reader = request.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new PayloadTooLargeError();
+        }
+        chunks.push(value);
+      }
+      const combined = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      text = new TextDecoder("utf-8").decode(combined);
+    } else {
+      text = await request.text();
+      if (Buffer.byteLength(text, "utf8") > maxBytes) {
+        throw new PayloadTooLargeError();
+      }
+    }
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) throw err;
     throw new InvalidJsonError();
-  }
-  if (Buffer.byteLength(text, "utf8") > maxBytes) {
-    throw new PayloadTooLargeError();
   }
   try {
     return JSON.parse(text);

@@ -46,6 +46,12 @@ export async function startServer() {
     port,
     hostname: "0.0.0.0",
   });
+  server.on("error", (err) => {
+    console.error("[server] HTTP server error:", err);
+    pushScheduler.stop();
+    database.close();
+    process.exit(1);
+  });
 
   let shuttingDown = false;
   const shutdown = () => {
@@ -75,5 +81,8 @@ const isMainModule =
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (isMainModule) {
-  void startServer();
+  startServer().catch((err) => {
+    console.error("[server] Fatal startup error:", err);
+    process.exit(1);
+  });
 }

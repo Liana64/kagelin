@@ -77,7 +77,20 @@ async function flushPendingDeletes(
     try {
       await transport.deleteObject(item.remote_id, item.etag ?? undefined);
     } catch (err) {
-      if (!(err instanceof CalDavSyncError && err.httpStatus === 404)) {
+      if (err instanceof CalDavSyncError && err.httpStatus === 404) {
+        // Already deleted remotely.
+      } else if (err instanceof CalDavSyncError && err.httpStatus === 412) {
+        // Remote ETag changed; retry delete unconditionally so tombstone does not brick sync.
+        try {
+          await transport.deleteObject(item.remote_id);
+        } catch (retryErr) {
+          if (!(
+            retryErr instanceof CalDavSyncError && retryErr.httpStatus === 404
+          )) {
+            throw retryErr;
+          }
+        }
+      } else {
         throw err;
       }
     }
@@ -268,6 +281,7 @@ export async function reconcileBoundProject(
         const targetUrl = buildCalDavObjectUrl(calendarUrl, icsUid);
         const ics = patchVTodoIcs(null, toVTodoPatch(task, icsUid));
         let etag = "";
+        let cachedIcs = ics;
         try {
           const putRes = await transport.putObject(targetUrl, ics, {
             ifNoneMatch: "*",
@@ -277,12 +291,13 @@ export async function reconcileBoundProject(
           if (err instanceof CalDavSyncError && err.httpStatus === 412) {
             const existing = await transport.getObject(targetUrl);
             etag = existing.etag;
+            cachedIcs = existing.ics;
           } else {
             throw err;
           }
         }
         if (etag) {
-          await rawIcsCache.set(icsUid, etag, ics);
+          await rawIcsCache.set(icsUid, etag, cachedIcs);
         }
         await adapter.tasks.compareAndClearTaskSyncState(
           task.id,
@@ -302,8 +317,20 @@ export async function reconcileBoundProject(
           ? await rawIcsCache.get(icsUid, task.etag)
           : null;
         if (!baseIcs) {
-          const fetched = await transport.getObject(task.remote_id);
-          baseIcs = fetched.ics;
+          try {
+            const fetched = await transport.getObject(task.remote_id);
+            baseIcs = fetched.ics;
+          } catch (getErr) {
+            if (
+              getErr instanceof CalDavSyncError &&
+              getErr.httpStatus === 404
+            ) {
+              // Remotely deleted; fall back to fresh VTODO creation.
+              baseIcs = null;
+            } else {
+              throw getErr;
+            }
+          }
         }
         const patchedIcs = patchVTodoIcs(baseIcs, toVTodoPatch(task, icsUid));
 

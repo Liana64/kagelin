@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, type ComponentProps } from "react";
-import { ActivityCalendar } from "react-activity-calendar";
+import { ActivityCalendar } from "@/components/ui/activity-calendar";
 
 type ActivityCalendarProps = ComponentProps<typeof ActivityCalendar>;
 type Activity = ActivityCalendarProps["data"][number];
@@ -79,7 +79,7 @@ export const HabitHeatmap = React.memo(function HabitHeatmap({
 
   const calendarData = useMemo(() => {
     const now = new Date();
-    const today = now.toISOString().split("T")[0];
+    const today = format(now, "yyyy-MM-dd");
     const dataMap = new Map(entries.map((e) => [e.date, e.value]));
 
     // The calendar spans only first→last date; pin both edges so a new habit still gets a full year.
@@ -89,7 +89,7 @@ export const HabitHeatmap = React.memo(function HabitHeatmap({
       dataMap.set(date, 0);
       paddedDays.add(date);
     };
-    if (startDate) ensureDay(startDate);
+    if (startDate) ensureDay(startDate.slice(0, 10));
     ensureDay(today);
     ensureDay(format(subMonths(now, 12), "yyyy-MM-dd"));
 

@@ -38,7 +38,7 @@ export function extractTodoistCsvFiles(bytes: Uint8Array): TodoistCsvFile[] {
       filter(file) {
         if (!isImportableCsv(file.name)) return false;
         entryCount++;
-        totalBytes += file.originalSize;
+        totalBytes += Math.max(file.originalSize, file.size);
         if (
           entryCount > MAX_ZIP_ENTRIES ||
           totalBytes > MAX_UNCOMPRESSED_BYTES

@@ -16,23 +16,6 @@ vi.mock("next/link", () => ({
   }) => <a href={href}>{children}</a>,
 }));
 
-vi.mock("recharts", () => ({
-  AreaChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="area-chart">{children}</div>
-  ),
-  ComposedChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="composed-chart">{children}</div>
-  ),
-  Area: () => <div data-testid="area" />,
-  Line: () => <div data-testid="line" />,
-  XAxis: () => null,
-  YAxis: () => null,
-  Tooltip: () => null,
-  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
-
 const mockSummaryWithData: AdminMetricsSummary = {
   kpis: {
     activeDevicesToday: 15,
@@ -148,7 +131,7 @@ describe("MetricsDashboard Component", () => {
     expect(screen.getByText("admin@kagelin.app")).toBeInTheDocument();
 
     // KPI values
-    expect(screen.getByText("15")).toBeInTheDocument(); // activeDevicesToday
+    expect(screen.getAllByText("15").length).toBeGreaterThanOrEqual(1); // activeDevicesToday
     expect(screen.getByText("68%")).toBeInTheDocument(); // pwaRatioPercent
     expect(screen.getByText("85.5h")).toBeInTheDocument(); // totalFocusHours
     expect(screen.getByText("200")).toBeInTheDocument(); // totalTasksCompleted

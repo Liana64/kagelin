@@ -34,20 +34,30 @@ function isAllowedPushEndpoint(subscription: unknown): boolean {
   }
   if (url.protocol !== "https:") return false;
   if (url.username || url.password) return false;
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
   if (
+    !host ||
     host === "localhost" ||
     host.endsWith(".localhost") ||
     host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "::1" ||
-    host === "::" ||
-    host.startsWith("fe80:") ||
-    host.startsWith("fc") ||
-    host.startsWith("fd") ||
-    host.startsWith("::ffff:")
+    host.endsWith(".internal")
   ) {
     return false;
+  }
+  if (host.includes(":")) {
+    if (
+      host === "::1" ||
+      host === "::" ||
+      /^fe[89ab][0-9a-f]:/.test(host) ||
+      /^f[cd][0-9a-f]{2}:/.test(host) ||
+      host.startsWith("::ffff:") ||
+      /^::\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+    ) {
+      return false;
+    }
   }
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (ipv4) {
@@ -175,10 +185,12 @@ serve(async (req: Request) => {
       const subsByUser = new Map<string, Subscription[]>();
       if (batch.length > 0) {
         // eslint-disable-next-line local/no-unbounded-supabase-select -- at most 50 claimed users x their devices
-        const { data: subs } = await supabaseAdmin
+        const { data: subs, error: subsError } = await supabaseAdmin
           .from("push_subscriptions")
           .select("id, user_id, subscription")
           .in("user_id", [...new Set(batch.map((row) => row.user_id))]);
+
+        if (subsError) throw subsError;
 
         for (const sub of (subs ?? []) as Subscription[]) {
           const existing = subsByUser.get(sub.user_id);

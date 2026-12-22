@@ -37,7 +37,7 @@ export function calculateGoalProgress(
   let focusSecThisWeek = 0;
   for (const log of logs) {
     const startMs = Date.parse(log.start_time);
-    if (startMs < weekStartMs) continue;
+    if (!Number.isFinite(startMs) || startMs < weekStartMs) continue;
     const seconds = log.duration_seconds || 0;
     focusSecThisWeek += seconds;
     if (format(startMs, "yyyy-MM-dd") === todayKey) {
@@ -50,7 +50,7 @@ export function calculateGoalProgress(
   for (const task of tasks) {
     if (!task.completed_at) continue;
     const completedMs = Date.parse(task.completed_at);
-    if (completedMs < weekStartMs) continue;
+    if (!Number.isFinite(completedMs) || completedMs < weekStartMs) continue;
     tasksCompletedThisWeek++;
     if (format(completedMs, "yyyy-MM-dd") === todayKey) {
       tasksCompletedToday++;

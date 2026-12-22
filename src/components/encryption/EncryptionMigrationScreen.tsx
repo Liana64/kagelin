@@ -20,23 +20,30 @@ export function EncryptionMigrationScreen({
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const running = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (running.current) return;
     running.current = true;
 
-    let cancelled = false;
     (async () => {
       try {
-        setError(null);
+        if (mounted.current) setError(null);
         const unreadable = await resealUntilNothingWritten(userId, (p) => {
-          if (!cancelled) setProgress(p);
+          if (mounted.current) setProgress(p);
         });
         await markMigrationComplete(userId, unreadable.length === 0);
-        // Notify parent even if cancelled so StrictMode remounts do not drop completion.
+        // Notify parent even if StrictMode remounted so completion is not dropped.
         onComplete();
       } catch (err) {
-        if (!cancelled) {
+        if (mounted.current) {
           setError(
             err instanceof Error ? err.message : "Couldn't finish encrypting.",
           );
@@ -45,10 +52,6 @@ export function EncryptionMigrationScreen({
         running.current = false;
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [userId, onComplete, attempt]);
 
   const percent =

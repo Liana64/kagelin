@@ -22,6 +22,7 @@ import { useAccountData } from "@/lib/hooks/useAccountData";
 import { useHaptic } from "@/lib/hooks/useHaptic";
 import { formatModChord } from "@/lib/utils/platform";
 import { mockStore } from "@/lib/mock/mock-store";
+import { isSelfHostedMode } from "@/lib/data";
 import { buildGuestBackupData } from "@/components/settings/BackupSyncSettings";
 import { createBackupZip, downloadBackup } from "@/lib/backup/export-import";
 import { notify } from "@/lib/notify";
@@ -477,8 +478,54 @@ export function SettingsContextRail({
                 </h3>
                 <p className="type-micro text-muted-foreground leading-relaxed">
                   Your data never leaves your device without your explicit
-                  action. Backups use standard JSON archives inside encrypted
-                  ZIP containers.
+                  action. Backups use standard JSON archives inside portable ZIP
+                  containers.
+                </p>
+              </section>
+            </>
+          ) : isSelfHostedMode() ? (
+            <>
+              <section
+                className="p-4 rounded-xl border border-border/80 bg-card shadow-xs space-y-3"
+                aria-label="Self-hosted instance status"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="type-ui font-medium text-foreground">
+                    Self-Hosted Server
+                  </h3>
+                  <HardDrive
+                    className="h-3.5 w-3.5 text-brand"
+                    aria-hidden="true"
+                    strokeWidth={2.25}
+                  />
+                </div>
+
+                <dl className="p-2.5 rounded-lg bg-secondary/40 border border-border/50 divide-y divide-border/30 text-xs">
+                  <div className="flex items-center justify-between py-1.5 first:pt-0">
+                    <dt className="text-muted-foreground">Account</dt>
+                    <dd
+                      className={cn(
+                        "text-foreground truncate max-w-[150px]",
+                        userEmail && "font-mono",
+                      )}
+                    >
+                      {userEmail || "Owner"}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5 last:pb-0">
+                    <dt className="text-muted-foreground">Storage</dt>
+                    <dd className="font-semibold text-brand-text">
+                      Local SQLite
+                    </dd>
+                  </div>
+                </dl>
+
+                {renderExportButton("Export Account Archive (.zip)")}
+
+                <p className="type-micro text-muted-foreground leading-relaxed pt-1 border-t border-border/40">
+                  Data is stored directly in your server&apos;s SQLite database
+                  without client-side E2EE. Protect it with HTTPS and host disk
+                  encryption.
                 </p>
               </section>
             </>

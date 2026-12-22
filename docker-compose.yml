@@ -1,11 +1,19 @@
 # Single-writer SQLite: always stop the old container before starting a new one.
+# Bind localhost by default and terminate TLS in a reverse proxy (Caddy/Nginx/Traefik).
 services:
   kagelin:
     image: ghcr.io/achyuth072/kagelin:stable
     container_name: kagelin
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${KAGELIN_PORT:-3000}:3000"
     volumes:
       - kagelin-data:/data
 

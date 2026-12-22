@@ -108,6 +108,7 @@ export async function syncExternalCalendar(
             const full = await adapter.fullSync();
             remoteEvents = full.events;
             newSyncToken = full.syncToken;
+            fallbackUsed = true;
           } else {
             throw e;
           }

@@ -202,6 +202,17 @@ export async function openDatabase(
   const journalRow = db.prepare("PRAGMA journal_mode = WAL").get() as
     { journal_mode?: string } | undefined;
   const walMode = journalRow?.journal_mode ?? "unknown";
+  if (isFileDb) {
+    for (const suffix of ["-wal", "-shm"]) {
+      try {
+        if (fs.existsSync(`${dbPath}${suffix}`)) {
+          fs.chmodSync(`${dbPath}${suffix}`, 0o600);
+        }
+      } catch {
+        // Ignore on filesystems without POSIX chmod support.
+      }
+    }
+  }
   db.exec("PRAGMA synchronous = NORMAL");
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
@@ -237,6 +248,8 @@ export async function openDatabase(
       if (isFileDb) {
         db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       }
+    } catch {
+      // Best-effort checkpoint on shutdown; still close DB cleanly.
     } finally {
       db.close();
     }

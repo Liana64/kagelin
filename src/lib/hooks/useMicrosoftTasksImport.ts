@@ -203,11 +203,13 @@ export function useMicrosoftTasksImport() {
   ): Promise<MicrosoftTasksImportPreview | null> => {
     let accessToken = token;
 
+    let returnedFromOAuth = false;
     if (!accessToken) {
       if (
         typeof window !== "undefined" &&
         window.location.search.includes("connected=microsoft_tasks")
       ) {
+        returnedFromOAuth = true;
         try {
           const res = await fetch(
             "/api/calendar/token?provider=microsoft_tasks",
@@ -224,10 +226,26 @@ export function useMicrosoftTasksImport() {
             importStage: "token_fetch",
           });
         }
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("connected")) {
+          url.searchParams.delete("connected");
+          window.history.replaceState(
+            window.history.state ?? {},
+            "",
+            url.pathname + (url.search ? url.search : ""),
+          );
+        }
       }
     }
 
     if (!accessToken) {
+      if (returnedFromOAuth) {
+        setError(
+          "Failed to retrieve Microsoft To Do access token. Please try connecting again.",
+        );
+        setState("error");
+        return null;
+      }
       if (typeof window !== "undefined") {
         const returnTo =
           window.location.pathname + (window.location.search || "?tab=backup");
@@ -240,19 +258,6 @@ export function useMicrosoftTasksImport() {
         redirectToMicrosoftTasksOAuth(returnTo);
       }
       return null;
-    }
-
-    // Ephemeral token consumed — clear connected URL param
-    if (typeof window !== "undefined" && window.location.search) {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has("connected")) {
-        url.searchParams.delete("connected");
-        window.history.replaceState(
-          {},
-          "",
-          url.pathname + (url.search ? url.search : ""),
-        );
-      }
     }
 
     setState("fetching");

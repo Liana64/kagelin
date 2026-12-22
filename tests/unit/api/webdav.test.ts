@@ -36,7 +36,11 @@ function makeRequest(
 ) {
   return new NextRequest(`http://localhost/api/webdav/${path}`, {
     method,
-    headers: { "X-WebDAV-URL": "https://dav.example.com", ...headers },
+    headers: {
+      "X-WebDAV-URL": "https://dav.example.com",
+      "Sec-Fetch-Site": "same-origin",
+      ...headers,
+    },
   });
 }
 
@@ -97,9 +101,20 @@ describe("WebDAV proxy route (C-3)", () => {
     expect(response.status).toBe(200);
   });
 
+  it("rejects non-browser requests missing both Origin and Sec-Fetch-Site", async () => {
+    const request = new NextRequest("http://localhost/api/webdav/foo", {
+      method: "OPTIONS",
+      headers: { "X-WebDAV-URL": "https://dav.example.com" },
+    });
+    const response = await OPTIONS(request, { params: Promise.resolve({}) });
+    expect(response.status).toBe(403);
+    expect(mockSsrfSafeFetch).not.toHaveBeenCalled();
+  });
+
   it("returns 400 when X-WebDAV-URL is missing", async () => {
     const request = new NextRequest("http://localhost/api/webdav/foo", {
       method: "OPTIONS",
+      headers: { "Sec-Fetch-Site": "same-origin" },
     });
     const response = await OPTIONS(request, { params: Promise.resolve({}) });
     expect(response.status).toBe(400);

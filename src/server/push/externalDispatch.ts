@@ -170,40 +170,44 @@ export async function dispatchToExternalTarget(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_PUSH_TIMEOUT_MS;
   const allowPrivateIps = options?.allowPrivateIps ?? isPrivatePushIpAllowed();
 
-  const headers = new Headers();
-  if (target.auth_token) {
-    const authHeader = formatAuthorizationHeader(target.auth_token);
-    if (authHeader) {
-      headers.set("Authorization", authHeader);
-    }
-  }
-
-  let bodyBuffer: ArrayBuffer;
-  if (target.kind === "ntfy") {
-    const title = sanitizeSingleLine(payload.title) || "Kagelin";
-    const eventTag = NTFY_EVENT_TAGS[payload.event];
-    headers.set("Content-Type", "text/plain; charset=utf-8");
-    headers.set("Title", title);
-    headers.set("Tags", eventTag ? `kagelin,${eventTag}` : "kagelin");
-    bodyBuffer = toArrayBuffer(payload.body.trim() || title);
-  } else {
-    headers.set("Content-Type", "application/json; charset=utf-8");
-    bodyBuffer = toArrayBuffer(
-      JSON.stringify({
-        event: payload.event,
-        title: payload.title,
-        body: payload.body,
-        url: payload.url ?? "/",
-        timestamp: payload.timestamp ?? new Date().toISOString(),
-        data: payload.data ?? {},
-      }),
-    );
-  }
-
   const controller = new AbortController();
   const timerId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    const headers = new Headers();
+    if (target.auth_token) {
+      const authHeader = formatAuthorizationHeader(target.auth_token);
+      if (authHeader) {
+        headers.set("Authorization", authHeader);
+      }
+    }
+
+    let bodyBuffer: ArrayBuffer;
+    if (target.kind === "ntfy") {
+      const title = sanitizeSingleLine(payload.title) || "Kagelin";
+      // RFC 2047 UTF-8 encoding for non-Latin1 ntfy titles so Headers.set never throws TypeError.
+      const encodedTitle = /[^\x20-\x7e]/.test(title)
+        ? `=?UTF-8?B?${Buffer.from(title, "utf8").toString("base64")}?=`
+        : title;
+      const eventTag = NTFY_EVENT_TAGS[payload.event];
+      headers.set("Content-Type", "text/plain; charset=utf-8");
+      headers.set("Title", encodedTitle);
+      headers.set("Tags", eventTag ? `kagelin,${eventTag}` : "kagelin");
+      bodyBuffer = toArrayBuffer(payload.body.trim() || title);
+    } else {
+      headers.set("Content-Type", "application/json; charset=utf-8");
+      bodyBuffer = toArrayBuffer(
+        JSON.stringify({
+          event: payload.event,
+          title: payload.title,
+          body: payload.body,
+          url: payload.url ?? "/",
+          timestamp: payload.timestamp ?? new Date().toISOString(),
+          data: payload.data ?? {},
+        }),
+      );
+    }
+
     const abortPromise = new Promise<never>((_, reject) => {
       if (controller.signal.aborted) {
         reject(new Error("Push target request timed out"));
@@ -229,6 +233,9 @@ export async function dispatchToExternalTarget(
     fetchPromise.catch(() => {});
 
     const response = await Promise.race([fetchPromise, abortPromise]);
+    if ("body" in response && response.body) {
+      await response.body.cancel().catch(() => {});
+    }
 
     if (response.ok) {
       return { ok: true, statusCode: response.status };

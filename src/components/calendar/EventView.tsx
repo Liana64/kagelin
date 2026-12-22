@@ -456,6 +456,7 @@ export function EventView({
         setDate={isStart ? handleStartDateChange : handleEndDateChange}
         onClose={closeDrawerPicker}
         showTime={!allDay}
+        allowPastDates
       />
     );
   }
@@ -727,6 +728,7 @@ export function EventView({
                     showTime={!allDay}
                     showQuickDates={false}
                     showFooter={false}
+                    allowPastDates
                     compact
                   />
                 </PopoverContent>
@@ -821,6 +823,7 @@ export function EventView({
                     showTime={!allDay}
                     showQuickDates={false}
                     showFooter={false}
+                    allowPastDates
                     compact
                   />
                 </PopoverContent>

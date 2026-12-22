@@ -14,7 +14,9 @@ import {
   rotationVerifier,
   unwrapMasterKey,
   wrapMasterKey,
+  type KeyWrapContext,
 } from "@/lib/crypto/masterKey";
+import { INITIAL_KEY_ID } from "@/lib/crypto/envelope";
 import { keyStore } from "@/lib/crypto/keyStore";
 import {
   encryptionKeyRowCache,
@@ -70,7 +72,14 @@ async function cacheMasterKey(
     await Promise.all(
       Object.entries(retiredKeys).map(
         async ([id, wrapped]) =>
-          [id, await unwrapMasterKey(wrapped, masterKey)] as const,
+          [
+            id,
+            await unwrapMasterKey(wrapped, masterKey, {
+              userId,
+              purpose: "retired",
+              keyId: id,
+            }),
+          ] as const,
       ),
     ),
   );
@@ -128,9 +137,13 @@ async function unwrapOrThrow(
   wrapped: string,
   derivedKey: Uint8Array,
   wrongCredentialMessage: string,
+  context: KeyWrapContext,
+  requireRowBound = false,
 ): Promise<Uint8Array> {
   try {
-    return await unwrapMasterKey(wrapped, derivedKey);
+    return await unwrapMasterKey(wrapped, derivedKey, context, {
+      requireRowBound,
+    });
   } catch {
     throw new UnlockError(wrongCredentialMessage);
   }
@@ -283,11 +296,29 @@ export async function setupEncryption(
   ]);
 
   const [wrappedByPassphrase, wrappedByRecovery] = await Promise.all([
-    deriveKeyFromPassphrase(passphrase, passphraseSalt).then((key) =>
-      wrapMasterKey(masterKey, key),
-    ),
-    deriveKeyFromPassphrase(recoveryCode.raw, recoverySalt).then((key) =>
-      wrapMasterKey(masterKey, key),
+    deriveKeyFromPassphrase(passphrase, passphraseSalt).then(async (key) => {
+      try {
+        return await wrapMasterKey(masterKey, key, {
+          userId,
+          purpose: "passphrase",
+          keyId: INITIAL_KEY_ID,
+        });
+      } finally {
+        key.fill(0);
+      }
+    }),
+    deriveKeyFromPassphrase(recoveryCode.raw, recoverySalt).then(
+      async (key) => {
+        try {
+          return await wrapMasterKey(masterKey, key, {
+            userId,
+            purpose: "recovery",
+            keyId: INITIAL_KEY_ID,
+          });
+        } finally {
+          key.fill(0);
+        }
+      },
     ),
   ]);
 
@@ -295,8 +326,7 @@ export async function setupEncryption(
   const pending = await findPendingRows(userId);
   const migratedAt = pending.length === 0 ? new Date().toISOString() : null;
 
-  const supabase = createClient();
-  const { error } = await supabase.from("encryption_keys").insert({
+  const insertPayload = {
     user_id: userId,
     passphrase_salt: await bytesToBase64(passphraseSalt),
     passphrase_kdf_params: DEFAULT_ARGON2_PARAMS,
@@ -307,10 +337,22 @@ export async function setupEncryption(
     migrated_at: migratedAt,
     sealed_v2_at: migratedAt,
     rotation_verifier: await rotationVerifier(masterKey),
-  });
+  };
+
+  const supabase = createClient();
+  const { error } = await supabase
+    .from("encryption_keys")
+    .insert(insertPayload);
   if (error) throw error;
 
-  await cacheMasterKey(userId, masterKey, {});
+  const setupRow: Partial<EncryptionKeyRow> = {
+    ...insertPayload,
+    passphrase_reset_required: false,
+    current_key_id: 1,
+    retired_keys: {},
+  };
+  await cacheMasterKey(userId, masterKey, setupRow);
+  await rememberKeyRow(userId, setupRow as EncryptionKeyRow);
 
   return { recoveryCode: recoveryCode.formatted };
 }
@@ -330,12 +372,18 @@ export async function unlockWithPassphrase(
     salt,
     row.passphrase_kdf_params,
   );
-
-  const masterKey = await unwrapOrThrow(
-    row.wrapped_key_passphrase,
-    derivedKey,
-    "That passphrase isn't right.",
-  );
+  let masterKey: Uint8Array;
+  try {
+    masterKey = await unwrapOrThrow(
+      row.wrapped_key_passphrase,
+      derivedKey,
+      "That passphrase isn't right.",
+      { userId, purpose: "passphrase", keyId: currentKeyIdOf(row) },
+      Number(currentKeyIdOf(row)) > 1,
+    );
+  } finally {
+    derivedKey.fill(0);
+  }
 
   await cacheMasterKey(userId, masterKey, row);
   await rememberKeyRow(userId, row);
@@ -358,19 +406,29 @@ export async function unlockWithRecoveryCode(
     salt,
     row.recovery_kdf_params,
   );
-
-  const masterKey = await unwrapOrThrow(
-    row.wrapped_key_recovery,
-    derivedKey,
-    "That recovery code isn't right.",
-  );
+  let masterKey: Uint8Array;
+  try {
+    masterKey = await unwrapOrThrow(
+      row.wrapped_key_recovery,
+      derivedKey,
+      "That recovery code isn't right.",
+      { userId, purpose: "recovery", keyId: currentKeyIdOf(row) },
+      Number(currentKeyIdOf(row)) > 1,
+    );
+  } finally {
+    derivedKey.fill(0);
+  }
 
   // Must persist reset requirement before caching to avoid failing open on network error.
   // A direct write, unlike the others, so a mismatched proof cannot block the unlock itself.
   await flagPassphraseReset(userId, currentKeyIdOf(row));
-  await cacheMasterKey(userId, masterKey, row);
-  await rememberKeyRow(userId, row);
-  ensureRotationVerifierInBackground(userId, masterKey, row);
+  const updatedRow: EncryptionKeyRow = {
+    ...row,
+    passphrase_reset_required: true,
+  };
+  await cacheMasterKey(userId, masterKey, updatedRow);
+  await rememberKeyRow(userId, updatedRow);
+  ensureRotationVerifierInBackground(userId, masterKey, updatedRow);
   return masterKey;
 }
 
@@ -382,7 +440,16 @@ async function rewrapPassphrase(
 ): Promise<void> {
   const newSalt = await generateSalt();
   const newDerivedKey = await deriveKeyFromPassphrase(newPassphrase, newSalt);
-  const newWrapped = await wrapMasterKey(masterKey, newDerivedKey);
+  let newWrapped: string;
+  try {
+    newWrapped = await wrapMasterKey(masterKey, newDerivedKey, {
+      userId,
+      purpose: "passphrase",
+      keyId,
+    });
+  } finally {
+    newDerivedKey.fill(0);
+  }
 
   const row = await updateEncryptionKeyRow(userId, masterKey, keyId, {
     passphrase_salt: await bytesToBase64(newSalt),
@@ -409,14 +476,28 @@ export async function changePassphrase(
     currentSalt,
     row.passphrase_kdf_params,
   );
-
-  const masterKey = await unwrapOrThrow(
-    row.wrapped_key_passphrase,
-    currentDerivedKey,
-    "That passphrase isn't right.",
-  );
-
-  await rewrapPassphrase(userId, masterKey, currentKeyIdOf(row), newPassphrase);
+  let masterKey: Uint8Array;
+  try {
+    masterKey = await unwrapOrThrow(
+      row.wrapped_key_passphrase,
+      currentDerivedKey,
+      "That passphrase isn't right.",
+      { userId, purpose: "passphrase", keyId: currentKeyIdOf(row) },
+      Number(currentKeyIdOf(row)) > 1,
+    );
+  } finally {
+    currentDerivedKey.fill(0);
+  }
+  try {
+    await rewrapPassphrase(
+      userId,
+      masterKey,
+      currentKeyIdOf(row),
+      newPassphrase,
+    );
+  } finally {
+    masterKey.fill(0);
+  }
 }
 
 export async function setPassphraseAfterRecovery(
@@ -443,7 +524,16 @@ export async function reissueRecoveryCode(userId: string): Promise<string> {
     recoveryCode.raw,
     recoverySalt,
   );
-  const wrapped = await wrapMasterKey(ring.key, recoveryKey);
+  let wrapped: string;
+  try {
+    wrapped = await wrapMasterKey(ring.key, recoveryKey, {
+      userId,
+      purpose: "recovery",
+      keyId: ring.keyId,
+    });
+  } finally {
+    recoveryKey.fill(0);
+  }
 
   await updateEncryptionKeyRow(userId, ring.key, ring.keyId, {
     recovery_salt: await bytesToBase64(recoverySalt),
@@ -481,109 +571,156 @@ export async function rotateContentKey(
     throw new UnlockError(KEY_CHANGED_ELSEWHERE);
   }
 
-  // An unlocked device alone must not be able to replace the passphrase and lock the owner out.
-  await unwrapOrThrow(
-    row.wrapped_key_passphrase,
-    await deriveKeyFromPassphrase(
-      currentPassphrase,
-      await base64ToBytes(row.passphrase_salt),
-      row.passphrase_kdf_params,
-    ),
-    "That passphrase isn't right.",
+  const verifyDerived = await deriveKeyFromPassphrase(
+    currentPassphrase,
+    await base64ToBytes(row.passphrase_salt),
+    row.passphrase_kdf_params,
   );
-
-  const newKey = await generateMasterKey();
-  const [passphraseSalt, recoveryCode, recoverySalt] = await Promise.all([
-    generateSalt(),
-    generateRecoveryCode(),
-    generateSalt(),
-  ]);
-  const [wrappedByPassphrase, wrappedByRecovery] = await Promise.all([
-    deriveKeyFromPassphrase(newPassphrase, passphraseSalt).then((key) =>
-      wrapMasterKey(newKey, key),
-    ),
-    deriveKeyFromPassphrase(recoveryCode.raw, recoverySalt).then((key) =>
-      wrapMasterKey(newKey, key),
-    ),
-  ]);
-
-  const serverRetiredIds = new Set(Object.keys(row.retired_keys ?? {}));
-  const activeRetired = Object.fromEntries(
-    Object.entries(ring.retired).filter(([id]) => serverRetiredIds.has(id)),
-  );
-  const retired = { [ring.keyId]: ring.key, ...activeRetired };
-  const wrappedRetired = Object.fromEntries(
-    await Promise.all(
-      Object.entries(retired).map(
-        async ([id, key]) => [id, await wrapMasterKey(key, newKey)] as const,
-      ),
-    ),
-  );
-
-  const patch = {
-    passphrase_salt: await bytesToBase64(passphraseSalt),
-    passphrase_kdf_params: DEFAULT_ARGON2_PARAMS,
-    wrapped_key_passphrase: wrappedByPassphrase,
-    recovery_salt: await bytesToBase64(recoverySalt),
-    recovery_kdf_params: DEFAULT_ARGON2_PARAMS,
-    wrapped_key_recovery: wrappedByRecovery,
-  };
-  const newVerifier = await rotationVerifier(newKey);
-  await ensureRotationVerifier(userId, ring.key, row);
-  const supabase = createClient();
-  const { data: newKeyId, error } = await supabase.rpc("rotate_content_key", {
-    p_expected_key_id: Number(ring.keyId),
-    p_passphrase_salt: patch.passphrase_salt,
-    p_passphrase_kdf_params: patch.passphrase_kdf_params,
-    p_wrapped_key_passphrase: patch.wrapped_key_passphrase,
-    p_recovery_salt: patch.recovery_salt,
-    p_recovery_kdf_params: patch.recovery_kdf_params,
-    p_wrapped_key_recovery: patch.wrapped_key_recovery,
-    p_retired_keys: wrappedRetired,
-    p_rotation_token: await rotationToken(ring.key),
-    p_rotation_verifier: newVerifier,
-  });
-  if (error) throw error;
-
-  // The rotation is committed, so the recovery code must reach the user even if this device
-  // can't store the new key.
-  let keySavedOnDevice = true;
   try {
-    await encryptionKeyRowCache.save(userId, {
-      ...row,
-      ...patch,
-      current_key_id: newKeyId as number,
-      retired_keys: wrappedRetired,
-      rotation_verifier: newVerifier,
-      passphrase_reset_required: false,
-    });
-    await keyStore.save(userId, newKey, String(newKeyId), retired);
-    recordActivity();
-  } catch (err) {
-    keySavedOnDevice = false;
-    void recordDiagnosticError(err);
-    // Until the user unlocks again, the retired key must not seal writes the server rejects.
-    try {
-      await keyStore.clear();
-    } catch (clearErr) {
-      void recordDiagnosticError(clearErr);
-    }
-  }
-  if (keySavedOnDevice) {
-    // Failure only defers rollback protection to next unlock; the new key is already saved.
-    try {
-      await keyChainMark.raise(userId, { current_key_id: newKeyId as number });
-    } catch (err) {
-      void recordDiagnosticError(err);
-    }
+    const verified = await unwrapOrThrow(
+      row.wrapped_key_passphrase,
+      verifyDerived,
+      "That passphrase isn't right.",
+      { userId, purpose: "passphrase", keyId: currentKeyIdOf(row) },
+      Number(currentKeyIdOf(row)) > 1,
+    );
+    verified.fill(0);
+  } finally {
+    verifyDerived.fill(0);
   }
 
-  const { error: signOutError } = await supabase.auth.signOut({
-    scope: "others",
-  });
-  return {
-    recoveryCode: recoveryCode.formatted,
-    otherSessionsSignedOut: !signOutError,
-    keySavedOnDevice,
-  };
+  const nextKeyId = String(Number(ring.keyId) + 1);
+  const newKey = await generateMasterKey();
+  try {
+    const [passphraseSalt, recoveryCode, recoverySalt] = await Promise.all([
+      generateSalt(),
+      generateRecoveryCode(),
+      generateSalt(),
+    ]);
+    const [wrappedByPassphrase, wrappedByRecovery] = await Promise.all([
+      deriveKeyFromPassphrase(newPassphrase, passphraseSalt).then(
+        async (key) => {
+          try {
+            return await wrapMasterKey(newKey, key, {
+              userId,
+              purpose: "passphrase",
+              keyId: nextKeyId,
+            });
+          } finally {
+            key.fill(0);
+          }
+        },
+      ),
+      deriveKeyFromPassphrase(recoveryCode.raw, recoverySalt).then(
+        async (key) => {
+          try {
+            return await wrapMasterKey(newKey, key, {
+              userId,
+              purpose: "recovery",
+              keyId: nextKeyId,
+            });
+          } finally {
+            key.fill(0);
+          }
+        },
+      ),
+    ]);
+
+    const serverRetiredIds = new Set(Object.keys(row.retired_keys ?? {}));
+    const activeRetired = Object.fromEntries(
+      Object.entries(ring.retired).filter(([id]) => serverRetiredIds.has(id)),
+    );
+    const retired = { [ring.keyId]: ring.key, ...activeRetired };
+    const wrappedRetired = Object.fromEntries(
+      await Promise.all(
+        Object.entries(retired).map(
+          async ([id, key]) =>
+            [
+              id,
+              await wrapMasterKey(key, newKey, {
+                userId,
+                purpose: "retired",
+                keyId: id,
+              }),
+            ] as const,
+        ),
+      ),
+    );
+
+    const patch = {
+      passphrase_salt: await bytesToBase64(passphraseSalt),
+      passphrase_kdf_params: DEFAULT_ARGON2_PARAMS,
+      wrapped_key_passphrase: wrappedByPassphrase,
+      recovery_salt: await bytesToBase64(recoverySalt),
+      recovery_kdf_params: DEFAULT_ARGON2_PARAMS,
+      wrapped_key_recovery: wrappedByRecovery,
+    };
+    const newVerifier = await rotationVerifier(newKey);
+    await ensureRotationVerifier(userId, ring.key, row);
+    const supabase = createClient();
+    const { data: newKeyId, error } = await supabase.rpc("rotate_content_key", {
+      p_expected_key_id: Number(ring.keyId),
+      p_passphrase_salt: patch.passphrase_salt,
+      p_passphrase_kdf_params: patch.passphrase_kdf_params,
+      p_wrapped_key_passphrase: patch.wrapped_key_passphrase,
+      p_recovery_salt: patch.recovery_salt,
+      p_recovery_kdf_params: patch.recovery_kdf_params,
+      p_wrapped_key_recovery: patch.wrapped_key_recovery,
+      p_retired_keys: wrappedRetired,
+      p_rotation_token: await rotationToken(ring.key),
+      p_rotation_verifier: newVerifier,
+    });
+    if (error) throw error;
+
+    // The rotation is committed, so the recovery code must reach the user even if this device
+    // can't store the new key.
+    let keySavedOnDevice = true;
+    try {
+      await encryptionKeyRowCache.save(userId, {
+        ...row,
+        ...patch,
+        current_key_id: newKeyId as number,
+        retired_keys: wrappedRetired,
+        rotation_verifier: newVerifier,
+        passphrase_reset_required: false,
+      });
+      await keyStore.save(
+        userId,
+        new Uint8Array(newKey),
+        String(newKeyId),
+        retired,
+      );
+      recordActivity();
+    } catch (err) {
+      keySavedOnDevice = false;
+      void recordDiagnosticError(err);
+      // Until the user unlocks again, the retired key must not seal writes the server rejects.
+      try {
+        await keyStore.clear();
+      } catch (clearErr) {
+        void recordDiagnosticError(clearErr);
+      }
+    }
+    if (keySavedOnDevice) {
+      // Failure only defers rollback protection to next unlock; the new key is already saved.
+      try {
+        await keyChainMark.raise(userId, {
+          current_key_id: newKeyId as number,
+        });
+      } catch (err) {
+        void recordDiagnosticError(err);
+      }
+    }
+
+    const { error: signOutError } = await supabase.auth.signOut({
+      scope: "others",
+    });
+    return {
+      recoveryCode: recoveryCode.formatted,
+      otherSessionsSignedOut: !signOutError,
+      keySavedOnDevice,
+    };
+  } finally {
+    newKey.fill(0);
+  }
 }

@@ -32,6 +32,9 @@ jobs:
         env:
           CI: true
 
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -55,6 +58,15 @@ jobs:
 
       - run: npm run build
 
+  rust-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run Rust self-hosted server tests
+        working-directory: server
+        run: cargo test --locked
+
   docker-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -73,12 +85,16 @@ jobs:
             --name kagelin-smoke \
             --memory=256m \
             --network=none \
+            --read-only \
+            --tmpfs /tmp \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
             -v "$TMP_DATA:/data" \
             kagelin:smoke
 
           HEALTHY=0
           for i in $(seq 1 30); do
-            if docker exec kagelin-smoke node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
+            if docker exec kagelin-smoke /app/kagelin-server --healthcheck 2>/dev/null; then
               HEALTHY=1
               break
             fi
@@ -98,13 +114,13 @@ jobs:
             if (mib > 90) { console.error(`Idle RSS ${mib.toFixed(1)} MiB exceeds 90 MiB gate`); process.exit(1); }
           ' "$MEM_USAGE"
 
-          docker exec -i kagelin-smoke node --input-type=module < scripts/docker-smoke.mjs
+          docker run --rm --network=container:kagelin-smoke -i node:24.15-alpine \
+            node --input-type=module < scripts/docker-smoke.mjs
 
           docker stop -t 10 kagelin-smoke
           EXIT_CODE=$(docker inspect -f '{{.State.ExitCode}}' kagelin-smoke)
           echo "Container exit code: $EXIT_CODE"
           test "$EXIT_CODE" -eq 0
 
-          docker run --rm --network=none -v "$TMP_DATA:/data" --entrypoint node kagelin:smoke \
-            --no-warnings=ExperimentalWarning \
-            -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync('/data/kagelin.db', { readOnly: true }); const row = db.prepare('PRAGMA integrity_check').get(); console.log('PRAGMA integrity_check:', row); if (row.integrity_check !== 'ok') process.exit(1); db.close();"
+          docker run --rm --network=none -v "$TMP_DATA:/data" kagelin:smoke \
+            /app/kagelin-server --check-db /data/kagelin.db

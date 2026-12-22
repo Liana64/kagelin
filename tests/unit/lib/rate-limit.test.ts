@@ -65,14 +65,14 @@ describe("rate-limit (in-memory sliding window)", () => {
     expect((await checkRateLimit("telemetry", "user-1")).allowed).toBe(true);
   });
 
-  it("getClientIp reads x-forwarded-for, falling back to x-real-ip then unknown", () => {
+  it("getClientIp reads rightmost x-forwarded-for IP, falling back to x-real-ip then unknown", () => {
     expect(
       getClientIp(
         new Request("http://localhost", {
           headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8" },
         }),
       ),
-    ).toBe("1.2.3.4");
+    ).toBe("5.6.7.8");
 
     expect(
       getClientIp(

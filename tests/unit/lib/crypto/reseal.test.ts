@@ -581,6 +581,7 @@ describe("runReseal", () => {
             name: await legacy("Run"),
             description: null,
             question: await legacy("Did you run?"),
+            unit: await legacy("km"),
             updated_at: "t0",
           },
         ],

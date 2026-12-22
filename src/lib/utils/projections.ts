@@ -112,10 +112,12 @@ export function getStreaksAtRisk(
     const streak = getCurrentStreak(habit, habit.entries, now);
     if (streak <= 0) continue;
 
-    const doneToday = habit.entries.some(
-      (e) => e.date === todayKey && e.value >= 1,
+    const coveredToday = habit.entries.some(
+      (e) =>
+        e.date === todayKey &&
+        (e.value >= 1 || e.value === -2 || e.value === -3),
     );
-    if (doneToday) continue;
+    if (coveredToday) continue;
 
     risks.push({
       habitId: habit.id,

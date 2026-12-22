@@ -591,7 +591,9 @@ export function parseOutlookTasksCsv(
     let status: MicrosoftTaskResource["status"] = "notStarted";
     if (rawStatus) {
       if (
-        rawStatus.includes("complete") ||
+        (rawStatus.includes("complete") &&
+          !rawStatus.includes("not ") &&
+          !rawStatus.includes("incomplete")) ||
         rawStatus === "true" ||
         rawStatus === "100%" ||
         rawStatus === "100"

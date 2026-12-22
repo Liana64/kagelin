@@ -1066,8 +1066,10 @@ export function CommandMenu({ open, onOpenChange }: CommandMenuProps) {
         isOpen={showSignOutConfirm}
         onClose={() => setShowSignOutConfirm(false)}
         onConfirm={() => {
-          signOut();
           setShowSignOutConfirm(false);
+          void signOut().finally(() => {
+            router.push("/login");
+          });
         }}
       />
 

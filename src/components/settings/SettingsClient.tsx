@@ -401,10 +401,15 @@ export function SettingsClient({ version }: SettingsClientProps) {
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
 
+  const tabParam = searchParams.get("tab");
+  const connectedParam = searchParams.get("connected");
+  const oauthErrorParam = searchParams.get("oauth_error");
+  const connectingParam = searchParams.get("connecting");
+
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
-    const tab = searchParams.get("tab");
-    if (tab === "goals" || tab === "preferences") return "preferences";
-    if (tab === "account") return "account";
+    if (tabParam === "goals" || tabParam === "preferences")
+      return "preferences";
+    if (tabParam === "account" || tabParam === "backup") return "account";
     return "appearance";
   });
 
@@ -412,16 +417,38 @@ export function SettingsClient({ version }: SettingsClientProps) {
   const { profile } = useProfile({ enabled: activeTab === "account" });
 
   // Accordion state
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    interface: true,
-    notifications: false,
-    goals: false,
-    system: false,
-    profile: true,
-    security: false,
-    backup: false,
-    danger: false,
-  });
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(
+    () => ({
+      interface: true,
+      notifications: false,
+      goals: false,
+      system: false,
+      profile: true,
+      security: Boolean(connectingParam),
+      backup:
+        tabParam === "backup" || Boolean(connectedParam || oauthErrorParam),
+      danger: false,
+    }),
+  );
+
+  const paramKey = `${tabParam ?? ""}|${connectedParam ?? ""}|${oauthErrorParam ?? ""}|${connectingParam ?? ""}`;
+  const [prevParamKey, setPrevParamKey] = useState(paramKey);
+  if (prevParamKey !== paramKey) {
+    setPrevParamKey(paramKey);
+    if (tabParam === "goals" || tabParam === "preferences") {
+      setActiveTab("preferences");
+    } else if (tabParam === "account" || tabParam === "backup") {
+      setActiveTab("account");
+      if (tabParam === "backup" || connectedParam || oauthErrorParam) {
+        setOpenSections((prev) => ({ ...prev, backup: true }));
+      }
+      if (connectingParam) {
+        setOpenSections((prev) => ({ ...prev, security: true }));
+      }
+    } else if (tabParam === "appearance") {
+      setActiveTab("appearance");
+    }
+  }
 
   if (!user) {
     return <LoaderOverlay message="Signing out..." />;

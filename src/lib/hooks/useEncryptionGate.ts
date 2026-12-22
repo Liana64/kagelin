@@ -118,8 +118,14 @@ export function useEncryptionGate(): {
   // Key on user ID so auth token refreshes do not re-run the gate effect.
   const userId = user?.id;
 
+  const [resolvedUserId, setResolvedUserId] = useState<string | null>(null);
+
   useEffect(() => {
-    if (authLoading || notApplicable || !userId) return;
+    if (authLoading || notApplicable || !userId) {
+      setAsyncStatus("loading");
+      setResolvedUserId(null);
+      return;
+    }
 
     let cancelled = false;
 
@@ -138,6 +144,7 @@ export function useEncryptionGate(): {
           await purgeDeviceContent(queryClient);
           if (!cancelled) {
             setLockReason("key-changed");
+            setResolvedUserId(userId);
             setAsyncStatus("needs-unlock");
           }
           return;
@@ -149,6 +156,7 @@ export function useEncryptionGate(): {
         // column existed says nothing about them.
         if (row?.retired_keys && cachedKey) {
           await dropRetiredKeysNotIn(userId, rowKeyId, row.retired_keys);
+          if (cancelled) return;
         }
 
         const wouldUnlock =
@@ -166,7 +174,10 @@ export function useEncryptionGate(): {
           )
         ) {
           await purgeDeviceContent(queryClient);
-          if (!cancelled) setAsyncStatus("needs-unlock");
+          if (!cancelled) {
+            setResolvedUserId(userId);
+            setAsyncStatus("needs-unlock");
+          }
           return;
         }
 
@@ -175,10 +186,16 @@ export function useEncryptionGate(): {
           status === "unlocked" &&
           (row?.sealed_v2_at === null ||
             Object.keys(row?.retired_keys ?? {}).length > 0);
-        setResealRun((run) => (resealDue ? run || 1 : 0));
-        setAsyncStatus(status);
+        if (!cancelled) {
+          setResealRun((run) => (resealDue ? run || 1 : 0));
+          setResolvedUserId(userId);
+          setAsyncStatus(status);
+        }
       } catch {
-        if (!cancelled) setAsyncStatus("unavailable");
+        if (!cancelled) {
+          setResolvedUserId(userId);
+          setAsyncStatus("unavailable");
+        }
       }
     })();
 
@@ -189,8 +206,10 @@ export function useEncryptionGate(): {
 
   useEffect(() => {
     if (notApplicable || !userId) return;
-    return onServerKeySignal(async (signal) => {
+    let cancelled = false;
+    const unsubscribe = onServerKeySignal(async (signal) => {
       if (
+        cancelled ||
         signal !== "content_key_retired" ||
         lockingForKeyRef.current ||
         asyncStatusRef.current !== "unlocked"
@@ -208,12 +227,14 @@ export function useEncryptionGate(): {
           getEncryptionKeyRow(userId),
           keyStore.loadKeyring(userId, { fresh: true }),
         ]);
+        if (cancelled) return;
         // The check awaits the network; a hold set meanwhile still applies.
         if (recoveryCodeHeldRef.current || !isKeyRetired(row, keyring)) {
           notifyRejectedSave();
           return;
         }
         await purgeDeviceContent(queryClient);
+        if (cancelled) return;
         asyncStatusRef.current = "needs-unlock";
         setLockReason("key-changed");
         setAsyncStatus("needs-unlock");
@@ -223,6 +244,10 @@ export function useEncryptionGate(): {
         lockingForKeyRef.current = false;
       }
     });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [userId, notApplicable, queryClient]);
 
   const holdForRecoveryCode = useCallback((held: boolean) => {
@@ -241,8 +266,18 @@ export function useEncryptionGate(): {
     setAsyncStatus("needs-unlock");
   }, [queryClient]);
 
+  const status: EncryptionGateStatus = selfHosted
+    ? "not-applicable"
+    : authLoading
+      ? "loading"
+      : notApplicable
+        ? "not-applicable"
+        : resolvedUserId !== userId
+          ? "loading"
+          : asyncStatus;
+
   useAutoLockTimer(
-    autoLockEnabled && asyncStatus === "unlocked",
+    autoLockEnabled && status === "unlocked",
     autoLockMinutes,
     lock,
   );
@@ -252,14 +287,6 @@ export function useEncryptionGate(): {
     [],
   );
   const beginReseal = useCallback(() => setResealRun((run) => run + 1), []);
-
-  const status: EncryptionGateStatus = selfHosted
-    ? "not-applicable"
-    : authLoading
-      ? "loading"
-      : notApplicable
-        ? "not-applicable"
-        : asyncStatus;
 
   return {
     status,

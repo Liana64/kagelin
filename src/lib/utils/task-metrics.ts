@@ -1,4 +1,11 @@
-import { isAfter, isBefore, isSameDay, parseISO, startOfDay } from "date-fns";
+import {
+  endOfDay,
+  isAfter,
+  isBefore,
+  isSameDay,
+  parseISO,
+  startOfDay,
+} from "date-fns";
 import type { Task } from "@/lib/types/task";
 
 export type TaskOccurrence = Pick<
@@ -43,9 +50,13 @@ export function getTaskOnTimeRate(
     (o) => o.is_completed && o.completed_at && o.due_date,
   );
   if (completed.length === 0) return null;
-  const onTime = completed.filter(
-    (o) => !isAfter(parseISO(o.completed_at!), parseISO(o.due_date!)),
-  ).length;
+  const onTime = completed.filter((o) => {
+    const dueStr = o.due_date!;
+    const dueBound = /^\d{4}-\d{2}-\d{2}$/.test(dueStr)
+      ? endOfDay(parseISO(dueStr))
+      : parseISO(dueStr);
+    return !isAfter(parseISO(o.completed_at!), dueBound);
+  }).length;
   return onTime / completed.length;
 }
 

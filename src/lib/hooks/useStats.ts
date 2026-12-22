@@ -252,7 +252,9 @@ export function calculateStats(
     const entry = habitEntries[i];
     // Parse bare yyyy-MM-dd as local midnight so window matches focus/task local bucketing.
     const entryMs = parseISO(entry.date).getTime();
+    if (!Number.isFinite(entryMs)) continue;
     if (entryMs >= currentStartMs) {
+      trackMin(entryMs);
       currentHabitReps++;
       getBucket(entry.date).habitReps += 1;
     } else if (hasPrevWindow && entryMs >= prevStartMs!) {

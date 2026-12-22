@@ -632,6 +632,13 @@ export default function SubtaskList({
       setEditingId(null);
     } else if (e.key === "Backspace") {
       if (editingContent === "") {
+        const wasUnreadable = displayItems.some(
+          (it, idx) =>
+            getItemId(it, idx) === id &&
+            typeof it !== "string" &&
+            it.content === null,
+        );
+        if (wasUnreadable) return;
         e.preventDefault();
         handleDeleteSubtask(id);
         setEditingId(null);

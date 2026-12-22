@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 /**
  * Web Audio API-based Focus Soundscape Engine
@@ -25,6 +25,15 @@ interface Note {
 export function useFocusSounds() {
   const audioContextRef = useRef<AudioContext | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (audioContextRef.current) {
+        void audioContextRef.current.close().catch(() => {});
+        audioContextRef.current = null;
+      }
+    };
+  }, []);
+
   const getAudioContext = useCallback(() => {
     if (!audioContextRef.current) {
       audioContextRef.current = new (
@@ -32,6 +41,9 @@ export function useFocusSounds() {
         (window as typeof window & { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext
       )();
+    }
+    if (audioContextRef.current.state === "suspended") {
+      void audioContextRef.current.resume().catch(() => {});
     }
     return audioContextRef.current;
   }, []);

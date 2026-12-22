@@ -22,12 +22,21 @@ function buildProxyUrl(_serverUrl: string, path: string = ""): string {
   return getDataAdapter().profile.getWebDavProxyPath(path);
 }
 
+function encodeBasicAuth(username: string, password: string): string {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
 function buildProxyHeaders(
   credentials: WebDAVCredentials,
 ): Record<string, string> {
   return {
     "X-WebDAV-URL": credentials.serverUrl,
-    Authorization: `Basic ${btoa(`${credentials.username}:${credentials.password}`)}`,
+    Authorization: `Basic ${encodeBasicAuth(credentials.username, credentials.password)}`,
   };
 }
 

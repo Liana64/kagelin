@@ -2,8 +2,10 @@ import { getSodium } from "@/lib/crypto/sodium";
 import {
   sealEnvelope,
   openEnvelope,
+  isRowBound,
   toUint8Array,
   bytesToBase64,
+  type Binding,
 } from "@/lib/crypto/envelope";
 
 export { bytesToBase64, base64ToBytes } from "@/lib/crypto/envelope";
@@ -23,6 +25,23 @@ export const DEFAULT_ARGON2_PARAMS: Argon2Params = {
 
 export const MASTER_KEY_BYTES = 32;
 
+export type KeyWrapPurpose = "passphrase" | "recovery" | "retired";
+
+export interface KeyWrapContext {
+  userId: string;
+  purpose: KeyWrapPurpose;
+  keyId: string;
+}
+
+function wrapBinding(ctx: KeyWrapContext): Binding {
+  return {
+    userId: ctx.userId,
+    table: "encryption_keys",
+    column: ctx.purpose,
+    rowId: ctx.keyId,
+  };
+}
+
 export async function generateMasterKey(): Promise<Uint8Array> {
   const sodium = await getSodium();
   return sodium.randombytes_buf(MASTER_KEY_BYTES);
@@ -35,14 +54,22 @@ async function rotationTokenBytes(masterKey: Uint8Array): Promise<Uint8Array> {
 }
 
 export async function rotationToken(masterKey: Uint8Array): Promise<string> {
-  return bytesToBase64(await rotationTokenBytes(masterKey));
+  const bytes = await rotationTokenBytes(masterKey);
+  try {
+    return await bytesToBase64(bytes);
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 export async function rotationVerifier(masterKey: Uint8Array): Promise<string> {
   const sodium = await getSodium();
-  return bytesToBase64(
-    sodium.crypto_hash_sha256(await rotationTokenBytes(masterKey)),
-  );
+  const bytes = await rotationTokenBytes(masterKey);
+  try {
+    return await bytesToBase64(sodium.crypto_hash_sha256(bytes));
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 export async function generateSalt(): Promise<Uint8Array> {
@@ -84,14 +111,36 @@ export async function decrypt(
 export async function wrapMasterKey(
   masterKey: Uint8Array,
   derivedKey: Uint8Array,
+  context?: KeyWrapContext,
 ): Promise<string> {
+  if (context) {
+    return sealEnvelope(
+      derivedKey,
+      masterKey,
+      context.keyId,
+      wrapBinding(context),
+    );
+  }
   return encrypt(derivedKey, masterKey);
 }
 
 export async function unwrapMasterKey(
   wrapped: string,
   derivedKey: Uint8Array,
+  context?: KeyWrapContext,
+  options?: { requireRowBound?: boolean },
 ): Promise<Uint8Array> {
+  if (isRowBound(wrapped)) {
+    if (!context) {
+      throw new Error(
+        "A context-bound key wrapper cannot be opened without its wrap context",
+      );
+    }
+    return openEnvelope(derivedKey, wrapped, wrapBinding(context));
+  }
+  if (options?.requireRowBound) {
+    throw new Error("Legacy v1 key wrapper rejected for v2 account");
+  }
   return decrypt(derivedKey, wrapped);
 }
 

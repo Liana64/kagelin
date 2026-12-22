@@ -516,8 +516,10 @@ export default function AppShell({ children }: AppShellProps) {
       <TaskActionsProvider>
         <HabitActionsProvider>
           <PiPProvider>
-            {loading || !user || isBareRoute ? (
+            {isBareRoute ? (
               <>{children}</>
+            ) : loading || !user ? (
+              <LoaderOverlay />
             ) : (
               <EncryptionGate>
                 <AppShellContent>{children}</AppShellContent>

@@ -1008,6 +1008,7 @@ export function createTasksRepo(db: DatabaseSync) {
               etag = excluded.etag,
               ics_uid = excluded.ics_uid,
               sync_state = excluded.sync_state,
+              version = tasks.version + 1,
               updated_at = excluded.updated_at
             WHERE tasks.user_id = excluded.user_id`,
           );
@@ -1027,7 +1028,7 @@ export function createTasksRepo(db: DatabaseSync) {
               fromBool(Boolean(row.is_completed)),
               (row.completed_at as string | null) ?? null,
               Number(row.day_order ?? 0),
-              row.recurrence ? JSON.stringify(row.recurrence) : null,
+              stringifyJson(row.recurrence),
               (row.recurring_series_id as string | null) ?? null,
               row.reminder_days !== undefined && row.reminder_days !== null
                 ? Number(row.reminder_days)

@@ -61,8 +61,11 @@ function createReadLoaders(ctx: WrapContext): ReadLoaders {
   let userId: Promise<string | null> | null = null;
   let sealedV2: Promise<boolean> | null = null;
   const loaders: ReadLoaders = {
-    keyring: () => (keyring ??= keyStore.loadKeyring()),
     userId: () => (userId ??= ctx.getUserId()),
+    keyring: () =>
+      (keyring ??= loaders
+        .userId()
+        .then((id) => keyStore.loadKeyring(id ?? undefined))),
     sealedV2: () =>
       (sealedV2 ??= loaders
         .userId()
@@ -255,11 +258,11 @@ export async function encryptPayload(
     return values;
   }
 
-  const keyring = await keyStore.loadKeyring();
   const userId =
     options.userId ??
     (await options.getUserId?.()) ??
     (await keyStore.loadUserId());
+  const keyring = await keyStore.loadKeyring(userId ?? undefined);
   if (!keyring || !userId) {
     throw contentKeyUnavailableError("write to", table);
   }
@@ -291,6 +294,10 @@ async function bindingFor(
 }
 
 const reportedUnreadable = new Set<string>();
+
+export function clearReportedUnreadable(): void {
+  reportedUnreadable.clear();
+}
 
 function reportUnreadable(table: string, column: string, rowId: unknown) {
   const key = `${table}.${column}.${String(rowId)}`;

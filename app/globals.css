@@ -246,6 +246,18 @@
       box-shadow: none;
     }
   }
+  button,
+  [role="button"],
+  input[type="checkbox"],
+  input[type="radio"] {
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 html,
@@ -260,19 +272,6 @@ body {
 * {
   /* eslint-disable-next-line tailwindcss/no-invalid-properties, tailwindcss/use-baseline */
   -webkit-tap-highlight-color: transparent;
-}
-
-button,
-[role="button"],
-input[type="checkbox"],
-input[type="radio"] {
-  user-select: none;
-}
-
-input,
-textarea,
-select {
-  font-size: 16px;
 }
 
 input[type="password"]:has(+ button)::-ms-reveal,

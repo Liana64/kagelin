@@ -157,11 +157,17 @@ async function mintTokens(
   const oauth = [
     ...new Set(providers.filter((p) => OAUTH_PROVIDERS.includes(p))),
   ];
-  await Promise.all(
+  const settled = await Promise.allSettled(
     oauth.map(async (provider) => {
-      result.set(provider, await getCachedToken(userId, provider));
+      const token = await getCachedToken(userId, provider);
+      return [provider, token] as const;
     }),
   );
+  for (const outcome of settled) {
+    if (outcome.status === "fulfilled") {
+      result.set(outcome.value[0], outcome.value[1]);
+    }
+  }
   return result;
 }
 

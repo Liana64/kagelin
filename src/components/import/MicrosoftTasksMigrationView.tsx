@@ -98,7 +98,7 @@ export function MicrosoftTasksMigrationView({
     const completedTasksCount = preview.totalCompleted;
     const importableTasksCount = includeCompleted
       ? preview.totalTasks
-      : preview.totalTasks - completedTasksCount;
+      : Math.max(0, preview.totalTasks - completedTasksCount);
 
     return (
       <div className="flex flex-col h-full w-full max-w-full overflow-hidden">
