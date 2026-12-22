@@ -140,7 +140,6 @@ const DrawerContent = React.forwardRef<
       overlayClassName,
       children,
       onOpenAutoFocus,
-      onEscapeKeyDown,
       onClick,
       style,
       ...props
@@ -199,12 +198,6 @@ const DrawerContent = React.forwardRef<
           onOpenAutoFocus={(event) => {
             onOpenAutoFocus?.(event);
             preventTouchAutoFocus(event);
-          }}
-          onEscapeKeyDown={(e) => {
-            (
-              e as unknown as { detail?: { originalEvent?: KeyboardEvent } }
-            )?.detail?.originalEvent?.preventDefault();
-            onEscapeKeyDown?.(e);
           }}
           onClick={(e) => {
             e.stopPropagation();

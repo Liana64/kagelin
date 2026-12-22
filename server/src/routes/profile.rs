@@ -277,11 +277,11 @@ async fn send_push(
     body: Body,
 ) -> ApiResult<Json<Value>> {
     let auth = require_user(&state.db, &headers)?;
-    if let Err(retry_after) =
-        state
-            .rate_limiter
-            .check(&format!("push-send:{}", auth.user_id), PUSH_RATE_MAX, MINUTE_WINDOW_MS)
-    {
+    if let Err(retry_after) = state.rate_limiter.check(
+        &format!("push-send:{}", auth.user_id),
+        PUSH_RATE_MAX,
+        MINUTE_WINDOW_MS,
+    ) {
         return Err(ApiError::RateLimited {
             message: "Too many push requests".into(),
             retry_after,
@@ -291,10 +291,7 @@ async fn send_push(
     let filter_endpoint = json_non_empty_str(&input, "endpoint");
     let title = json_opt_str(&input, "title").unwrap_or_else(|| "Kagelin".into());
     let msg_body = json_opt_str(&input, "body").unwrap_or_default();
-    let data = input
-        .get("data")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let data = input.get("data").cloned().unwrap_or_else(|| json!({}));
     let payload = json!({
         "title": title,
         "body": msg_body,
@@ -404,11 +401,11 @@ async fn test_push_target_route(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let auth = require_user(&state.db, &headers)?;
-    if let Err(retry_after) =
-        state
-            .rate_limiter
-            .check(&format!("push-send:{}", auth.user_id), PUSH_RATE_MAX, MINUTE_WINDOW_MS)
-    {
+    if let Err(retry_after) = state.rate_limiter.check(
+        &format!("push-send:{}", auth.user_id),
+        PUSH_RATE_MAX,
+        MINUTE_WINDOW_MS,
+    ) {
         return Err(ApiError::RateLimited {
             message: "Too many push requests".into(),
             retry_after,
@@ -457,7 +454,10 @@ async fn snooze_notification_route(
             .db
             .with_conn(|c| snooze_reminder(c, &auth.user_id, &rtype, &ref_id, minutes))?;
         if outcome == SnoozeOutcome::NotFound {
-            return Err(ApiError::BadRequest("NOT_FOUND", "Reminder not found".into()));
+            return Err(ApiError::BadRequest(
+                "NOT_FOUND",
+                "Reminder not found".into(),
+            ));
         }
         return Ok(Json(json!({
             "success": true,
@@ -479,7 +479,16 @@ async fn snooze_notification_route(
 }
 
 const WEBDAV_ALLOWED_METHODS: &[&str] = &[
-    "GET", "PUT", "DELETE", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "OPTIONS", "REPORT",
+    "GET",
+    "PUT",
+    "DELETE",
+    "PROPFIND",
+    "PROPPATCH",
+    "MKCOL",
+    "COPY",
+    "MOVE",
+    "OPTIONS",
+    "REPORT",
     "HEAD",
 ];
 
@@ -618,7 +627,10 @@ async fn webdav_proxy_impl(
     };
 
     let base_parsed = Url::parse(&base_url_raw).map_err(|_| {
-        ApiError::PlainError(StatusCode::BAD_REQUEST, "Invalid X-WebDAV-URL header".into())
+        ApiError::PlainError(
+            StatusCode::BAD_REQUEST,
+            "Invalid X-WebDAV-URL header".into(),
+        )
     })?;
     if base_parsed.query().is_some() || base_parsed.fragment().is_some() {
         return Err(ApiError::PlainError(
@@ -647,7 +659,8 @@ async fn webdav_proxy_impl(
     } else {
         resolved.url.path()
     };
-    if resolved.url.origin() != base_parsed.origin() || !resolved_path_norm.starts_with(&base_prefix)
+    if resolved.url.origin() != base_parsed.origin()
+        || !resolved_path_norm.starts_with(&base_prefix)
     {
         return Err(ApiError::PlainError(
             StatusCode::BAD_REQUEST,
@@ -670,7 +683,10 @@ async fn webdav_proxy_impl(
         }
     }
 
-    if !matches!(req.method(), &Method::GET | &Method::HEAD | &Method::OPTIONS) {
+    if !matches!(
+        req.method(),
+        &Method::GET | &Method::HEAD | &Method::OPTIONS
+    ) {
         let bytes = axum::body::to_bytes(req.into_body(), MAX_WEBDAV_BYTES)
             .await
             .map_err(|_| {

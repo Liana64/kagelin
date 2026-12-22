@@ -147,20 +147,22 @@ async fn list_habits(
         "ORDER BY created_at ASC, id ASC"
     };
 
-    let (data, total) = state.db.with_conn(|c| -> rusqlite::Result<(Vec<Value>, i64)> {
-        let total: i64 = c.query_row(
-            &format!("SELECT COUNT(*) FROM habits WHERE {where_clause}"),
-            params![auth.user_id],
-            |r| r.get(0),
-        )?;
-        let mut stmt = c.prepare(&format!(
-            "SELECT * FROM habits WHERE {where_clause} {order_by} LIMIT ?2 OFFSET ?3"
-        ))?;
-        let rows = stmt
-            .query_map(params![auth.user_id, limit, offset], map_habit)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok((rows, total))
-    })?;
+    let (data, total) = state
+        .db
+        .with_conn(|c| -> rusqlite::Result<(Vec<Value>, i64)> {
+            let total: i64 = c.query_row(
+                &format!("SELECT COUNT(*) FROM habits WHERE {where_clause}"),
+                params![auth.user_id],
+                |r| r.get(0),
+            )?;
+            let mut stmt = c.prepare(&format!(
+                "SELECT * FROM habits WHERE {where_clause} {order_by} LIMIT ?2 OFFSET ?3"
+            ))?;
+            let rows = stmt
+                .query_map(params![auth.user_id, limit, offset], map_habit)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok((rows, total))
+        })?;
     Ok(Json(json!({ "data": data, "total": total })))
 }
 
@@ -169,15 +171,17 @@ async fn max_sort_order(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let auth = require_user(&state.db, &headers)?;
-    let max_val: i64 = state.db.with_conn(|c| {
-        c.query_row(
-            "SELECT sort_order FROM habits WHERE user_id = ?1 ORDER BY sort_order DESC LIMIT 1",
-            params![auth.user_id],
-            |r| r.get(0),
-        )
-        .optional()
-    })?
-    .unwrap_or(-1);
+    let max_val: i64 = state
+        .db
+        .with_conn(|c| {
+            c.query_row(
+                "SELECT sort_order FROM habits WHERE user_id = ?1 ORDER BY sort_order DESC LIMIT 1",
+                params![auth.user_id],
+                |r| r.get(0),
+            )
+            .optional()
+        })?
+        .unwrap_or(-1);
     Ok(Json(json!({ "maxSortOrder": max_val })))
 }
 
@@ -246,7 +250,9 @@ async fn record_habit_entry_action(
         };
         let is_skip = st == "skipped" || st == "skip";
         if !is_skip && ht == "measurable" {
-            return Err(ApiError::bad_request("done is not valid for measurable habits"));
+            return Err(ApiError::bad_request(
+                "done is not valid for measurable habits",
+            ));
         }
         let mut entry_input = Map::new();
         entry_input.insert("habit_id".into(), Value::String(habit_id));
@@ -512,7 +518,10 @@ async fn find_habit_entry_id(
 ) -> ApiResult<Json<Value>> {
     let auth = require_user(&state.db, &headers)?;
     let input = read_json_object(body).await?;
-    let id = match (json_opt_str(&input, "habitId"), json_opt_str(&input, "date")) {
+    let id = match (
+        json_opt_str(&input, "habitId"),
+        json_opt_str(&input, "date"),
+    ) {
         (Some(hid), Some(date)) => state.db.with_conn(|c| {
             c.query_row(
                 "SELECT e.id FROM habit_entries e JOIN habits h ON h.id = e.habit_id
@@ -537,12 +546,20 @@ async fn find_habit_entry_ids(
     let habit_ids: Vec<String> = input
         .get("habitIds")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let dates: Vec<String> = input
         .get("dates")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     if habit_ids.is_empty() || dates.is_empty() {
         return Ok(Json(json!({ "data": [] })));
@@ -637,12 +654,20 @@ async fn delete_rest_habit_entries(
     let habit_ids: Vec<String> = input
         .get("habitIds")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let dates: Vec<String> = input
         .get("dates")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let rest_val = json_opt_f64(&input, "restValue").unwrap_or(-3.0);
     if !habit_ids.is_empty() && !dates.is_empty() {
@@ -779,7 +804,10 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route("/habit-entries/find-id", post(find_habit_entry_id))
         .route("/habit-entries/find-ids", post(find_habit_entry_ids))
-        .route("/habit-entries/delete-rest", post(delete_rest_habit_entries))
+        .route(
+            "/habit-entries/delete-rest",
+            post(delete_rest_habit_entries),
+        )
         .route(
             "/habit-imports",
             get(list_habit_imports).post(create_habit_import),

@@ -128,7 +128,6 @@ export async function unwrapMasterKey(
   wrapped: string,
   derivedKey: Uint8Array,
   context?: KeyWrapContext,
-  options?: { requireRowBound?: boolean },
 ): Promise<Uint8Array> {
   if (isRowBound(wrapped)) {
     if (!context) {
@@ -138,9 +137,7 @@ export async function unwrapMasterKey(
     }
     return openEnvelope(derivedKey, wrapped, wrapBinding(context));
   }
-  if (options?.requireRowBound) {
-    throw new Error("Legacy v1 key wrapper rejected for v2 account");
-  }
+  // Read-only fallback: rotations before row-bound wrappers wrote -v1 at every key id.
   return decrypt(derivedKey, wrapped);
 }
 

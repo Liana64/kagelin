@@ -138,12 +138,9 @@ async function unwrapOrThrow(
   derivedKey: Uint8Array,
   wrongCredentialMessage: string,
   context: KeyWrapContext,
-  requireRowBound = false,
 ): Promise<Uint8Array> {
   try {
-    return await unwrapMasterKey(wrapped, derivedKey, context, {
-      requireRowBound,
-    });
+    return await unwrapMasterKey(wrapped, derivedKey, context);
   } catch {
     throw new UnlockError(wrongCredentialMessage);
   }
@@ -379,7 +376,6 @@ export async function unlockWithPassphrase(
       derivedKey,
       "That passphrase isn't right.",
       { userId, purpose: "passphrase", keyId: currentKeyIdOf(row) },
-      Number(currentKeyIdOf(row)) > 1,
     );
   } finally {
     derivedKey.fill(0);
@@ -413,7 +409,6 @@ export async function unlockWithRecoveryCode(
       derivedKey,
       "That recovery code isn't right.",
       { userId, purpose: "recovery", keyId: currentKeyIdOf(row) },
-      Number(currentKeyIdOf(row)) > 1,
     );
   } finally {
     derivedKey.fill(0);
@@ -483,7 +478,6 @@ export async function changePassphrase(
       currentDerivedKey,
       "That passphrase isn't right.",
       { userId, purpose: "passphrase", keyId: currentKeyIdOf(row) },
-      Number(currentKeyIdOf(row)) > 1,
     );
   } finally {
     currentDerivedKey.fill(0);
@@ -582,7 +576,6 @@ export async function rotateContentKey(
       verifyDerived,
       "That passphrase isn't right.",
       { userId, purpose: "passphrase", keyId: currentKeyIdOf(row) },
-      Number(currentKeyIdOf(row)) > 1,
     );
     verified.fill(0);
   } finally {

@@ -654,7 +654,7 @@ export async function handleCalDavDisconnect(
 
 function hasPathSmuggling(rawPath: string, segments: string[]): boolean {
   if (rawPath.includes("?") || rawPath.includes("#")) return true;
-  if (rawPath.includes("@") || rawPath.includes("\\")) return true;
+  if (rawPath.includes("\\")) return true;
   if (/%2e/i.test(rawPath) || /%2f/i.test(rawPath) || /%5c/i.test(rawPath)) {
     return true;
   }
@@ -664,7 +664,6 @@ function hasPathSmuggling(rawPath: string, segments: string[]): boolean {
       seg === "." ||
       seg === "" ||
       seg.includes("..") ||
-      seg.includes("@") ||
       seg.includes("?") ||
       seg.includes("#") ||
       seg.includes("\\") ||

@@ -139,6 +139,32 @@ describe("useAccountData", () => {
     expect(inserted[0].content).toBe("Task 1");
   });
 
+  it("importData keeps a subtask listed before its parent attached, parent first", async () => {
+    const { parseBackupZip } = await import("@/lib/backup/export-import");
+    vi.mocked(parseBackupZip).mockResolvedValueOnce({
+      metadata: { version: 1, exportedAt: "2024-01-01", appVersion: "1.0.0" },
+      tasks: [
+        { id: "a-child", content: "Child", parent_id: "b-parent" },
+        { id: "b-parent", content: "Parent", parent_id: null },
+      ],
+      projects: [],
+      habits: [],
+      habit_entries: [],
+      focus_logs: [],
+      events: [],
+    } as unknown as Awaited<ReturnType<typeof parseBackupZip>>);
+    const { result } = renderHook(() => useAccountData());
+
+    await result.current.importData(
+      new File(["test"], "backup.zip", { type: "application/zip" }),
+    );
+
+    const [parent, child] = mockQuery.insert.mock.calls[0][0];
+    expect(parent.content).toBe("Parent");
+    expect(child.parent_id).toBe(parent.id);
+    expect(parent.id).not.toBe("b-parent");
+  });
+
   it("importData leaves out the entries of a habit it could not read", async () => {
     const { parseBackupZip } = await import("@/lib/backup/export-import");
     vi.mocked(parseBackupZip).mockResolvedValueOnce({

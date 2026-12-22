@@ -304,7 +304,12 @@ pub fn expected_origin(headers: &HeaderMap, trust_proxy: bool) -> Option<String>
     } else {
         None
     }
-    .or_else(|| headers.get("host").and_then(|v| v.to_str().ok()).map(str::trim))
+    .or_else(|| {
+        headers
+            .get("host")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+    })
     .filter(|s| !s.is_empty())?;
     let parsed = url::Url::parse(&format!("{scheme}://{host}")).ok()?;
     Some(parsed.origin().ascii_serialization())
@@ -382,8 +387,9 @@ pub async fn apply_env_password_reset_if_needed(
     };
 
     type HmacSha256 = Hmac<Sha256>;
-    let key = hex::decode(sentinel_key_hex)
-        .map_err(|_| ApiError::Internal("Invalid credential_enc_key hex for reset sentinel".into()))?;
+    let key = hex::decode(sentinel_key_hex).map_err(|_| {
+        ApiError::Internal("Invalid credential_enc_key hex for reset sentinel".into())
+    })?;
     let mut mac = HmacSha256::new_from_slice(&key)
         .map_err(|_| ApiError::Internal("HMAC init failed".into()))?;
     mac.update(trimmed.as_bytes());
@@ -397,7 +403,10 @@ pub async fn apply_env_password_reset_if_needed(
         )
         .optional()
     })?;
-    if existing.as_deref() == Some(sentinel.as_str()) {
+    let legacy = hex::encode(Sha256::digest(trimmed.as_bytes()));
+    if existing.as_deref() == Some(sentinel.as_str())
+        || existing.as_deref() == Some(legacy.as_str())
+    {
         return Ok((true, false));
     }
 
@@ -436,8 +445,8 @@ async fn read_auth_json<T: for<'de> Deserialize<'de>>(body: Body) -> ApiResult<T
     let bytes = axum::body::to_bytes(body, MAX_AUTH_BODY_BYTES)
         .await
         .map_err(|_| ApiError::PayloadTooLarge("Request body too large".into()))?;
-    let val: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|_| ApiError::bad_request("Malformed JSON body"))?;
+    let val: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| ApiError::bad_request("Malformed JSON body"))?;
     serde_json::from_value(val).map_err(|_| ApiError::Unprocessable("Invalid auth payload".into()))
 }
 
@@ -448,7 +457,9 @@ struct SetupPayload {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ChangePasswordPayload {
+    current_password: String,
     password: String,
 }
 
@@ -668,6 +679,23 @@ async fn handle_change_password(
     if payload.password.len() < MIN_PASSWORD_LENGTH || payload.password.len() > 256 {
         return Err(ApiError::Unprocessable(
             "Password must be at least 10 characters".into(),
+        ));
+    }
+    let (current_hash, current_salt): (String, String) = state.db.with_conn(|c| {
+        c.query_row(
+            "SELECT password_hash, password_salt FROM users WHERE id = ?1",
+            params![auth.user_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    })?;
+    if !state
+        .auth_guard
+        .verify_password(payload.current_password, current_salt, current_hash)
+        .await?
+    {
+        return Err(ApiError::forbidden(
+            "INVALID_CURRENT_PASSWORD",
+            "Current password is incorrect",
         ));
     }
 

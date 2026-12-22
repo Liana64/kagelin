@@ -3,7 +3,6 @@ import { hasUserId } from "@/lib/storage/userScoped";
 import { INITIAL_KEY_ID } from "@/lib/crypto/envelope";
 
 const MASTER_KEY_STORAGE_KEY = "kagelin-master-key";
-const DEVICE_WRAP_KEY_STORAGE_KEY = "kagelin-device-wrap-key";
 const AES_GCM_IV_BYTES = 12;
 
 export interface Keyring {
@@ -23,7 +22,7 @@ interface WrappedStoredMasterKey {
   v: 2;
   userId: string;
   keyId: string;
-  wrapKey?: CryptoKey;
+  wrapKey: CryptoKey;
   iv: Uint8Array;
   ciphertext: Uint8Array;
 }
@@ -72,14 +71,6 @@ function zeroStoredKey(record: StoredMasterKey | null | undefined): void {
   }
 }
 
-function replaceCached(next: StoredMasterKey | null): void {
-  const prev = cached;
-  cached = next;
-  if (prev && prev !== next) {
-    zeroStoredKey(prev);
-  }
-}
-
 function isStoredMasterKey(value: unknown): value is StoredMasterKey {
   return (
     hasUserId(value) && (value as StoredMasterKey).key instanceof Uint8Array
@@ -94,6 +85,7 @@ function isWrappedStoredMasterKey(
   return (
     candidate.v === 2 &&
     typeof candidate.keyId === "string" &&
+    isCryptoKey(candidate.wrapKey) &&
     candidate.iv instanceof Uint8Array &&
     candidate.ciphertext instanceof Uint8Array
   );
@@ -181,11 +173,6 @@ async function openWrappedRecord(
   const subtle = getSubtleCrypto();
   if (!subtle) return { record: null, transient: true };
 
-  const wrapKey = isCryptoKey(wrapped.wrapKey)
-    ? wrapped.wrapKey
-    : await get<unknown>(DEVICE_WRAP_KEY_STORAGE_KEY);
-  if (!isCryptoKey(wrapKey)) return { record: null, transient: false };
-
   try {
     const decrypted = await subtle.decrypt(
       {
@@ -193,7 +180,7 @@ async function openWrappedRecord(
         iv: toArrayBuffer(wrapped.iv),
         additionalData: buildKeystoreAad(wrapped.userId, wrapped.keyId),
       },
-      wrapKey,
+      wrapped.wrapKey,
       toArrayBuffer(wrapped.ciphertext),
     );
     const bytes = new Uint8Array(decrypted);
@@ -254,12 +241,9 @@ async function loadRecord(fresh = false): Promise<StoredMasterKey | null> {
       shouldDelete = true;
     }
 
-    replaceCached(resolved);
+    cached = resolved;
     if (shouldDelete) {
-      await Promise.all([
-        del(MASTER_KEY_STORAGE_KEY),
-        del(DEVICE_WRAP_KEY_STORAGE_KEY),
-      ]);
+      await del(MASTER_KEY_STORAGE_KEY);
     } else if (needsUpgrade && resolved) {
       const snapshot: StoredMasterKey = {
         userId: resolved.userId,
@@ -344,7 +328,7 @@ export const keyStore: KeyStore = {
       }
       await set(MASTER_KEY_STORAGE_KEY, sealed);
       if (generation === saveGen) {
-        replaceCached(record);
+        cached = record;
       } else {
         zeroStoredKey(record);
         await del(MASTER_KEY_STORAGE_KEY);
@@ -353,12 +337,9 @@ export const keyStore: KeyStore = {
   },
   async clear() {
     generation++;
-    replaceCached(null);
-    await enqueueWrite(async () => {
-      await Promise.all([
-        del(MASTER_KEY_STORAGE_KEY),
-        del(DEVICE_WRAP_KEY_STORAGE_KEY),
-      ]);
-    });
+    // Loaded keyrings share these arrays, so only sign-out/lock wipes them; sealEnvelope refuses the result.
+    zeroStoredKey(cached);
+    cached = null;
+    await enqueueWrite(() => del(MASTER_KEY_STORAGE_KEY));
   },
 };

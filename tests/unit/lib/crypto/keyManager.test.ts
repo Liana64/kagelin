@@ -252,6 +252,11 @@ vi.mock("@/lib/errors/diagnostics", () => ({
 
 import { keyStore } from "@/lib/crypto/keyStore";
 import {
+  base64ToBytes,
+  deriveKeyFromPassphrase,
+  wrapMasterKey,
+} from "@/lib/crypto/masterKey";
+import {
   setupEncryption,
   unlockWithPassphrase,
   unlockWithRecoveryCode,
@@ -733,6 +738,23 @@ describe("keyManager", () => {
       await unlockWithPassphrase(USER_ID, "new passphrase");
       expect(keyStoreState.keyId).toBe("2");
       expect(keyStoreState.retired["1"]).toEqual(oldKey);
+    }, 60000);
+
+    it("unlocks an account whose rotation predates row-bound wrappers", async () => {
+      await setupAndRotate();
+      const newKey = new Uint8Array(keyStoreState.key!);
+      const row = rows.get(USER_ID)!;
+      const derived = await deriveKeyFromPassphrase(
+        "new passphrase",
+        await base64ToBytes(row.passphrase_salt),
+        row.passphrase_kdf_params,
+      );
+      row.wrapped_key_passphrase = await wrapMasterKey(newKey, derived);
+
+      await keyStore.clear();
+      expect(await unlockWithPassphrase(USER_ID, "new passphrase")).toEqual(
+        newKey,
+      );
     }, 60000);
 
     it("keeps every earlier retired key when rotating again", async () => {

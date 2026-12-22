@@ -48,6 +48,19 @@ describe("ICS Generator", () => {
     expect(ics).toContain("DTEND;VALUE=DATE:20240103");
   });
 
+  it("exports an inclusive multi-day span with an exclusive DTEND", () => {
+    const ics = generateICS([
+      {
+        ...mockEvents[1],
+        start: new Date("2024-01-02T00:00:00Z"),
+        end: new Date("2024-01-04T23:59:59Z"),
+      },
+    ]);
+
+    expect(ics).toContain("DTSTART;VALUE=DATE:20240102");
+    expect(ics).toContain("DTEND;VALUE=DATE:20240105");
+  });
+
   it("skips archived events", () => {
     const archivedEvent: CalendarEventUI = {
       ...mockEvents[0],

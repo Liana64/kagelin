@@ -362,7 +362,7 @@ describe("AuthProvider", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    await result.current.updatePassword("new-hunter22", "123456");
+    await result.current.updatePassword("new-hunter22", { nonce: "123456" });
 
     expect(supabase.auth.updateUser).toHaveBeenCalledWith({
       password: "new-hunter22",

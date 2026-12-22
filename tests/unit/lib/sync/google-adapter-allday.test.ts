@@ -98,6 +98,38 @@ describe("GoogleCalendarAdapter — all-day exclusive end date", () => {
     expect(sentBody.end).toEqual({ date: "2026-06-07" });
   });
 
+  it("PATCH nulls cleared fields and the other start/end form", async () => {
+    const adapter = await makeAdapter();
+    vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ etag: "etag-2" }),
+    } as Response);
+
+    await adapter.updateRemoteEvent("remote-1", makeEvent());
+    await adapter.updateRemoteEvent(
+      "remote-1",
+      makeEvent({
+        all_day: false,
+        start_time: "2026-06-06T09:00:00Z",
+        end_time: "2026-06-06T10:00:00Z",
+      }),
+    );
+
+    const calls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    const [allDay, timed] = calls.map(([, init]) =>
+      JSON.parse(init.body as string),
+    );
+    expect(calls[0][1].method).toBe("PATCH");
+    expect(allDay.description).toBeNull();
+    expect(allDay.location).toBeNull();
+    expect(allDay.start).toEqual({ date: "2026-06-06", dateTime: null });
+    expect(allDay.end).toEqual({ date: "2026-06-07", dateTime: null });
+    expect(timed.start).toEqual({
+      dateTime: "2026-06-06T09:00:00Z",
+      date: null,
+    });
+  });
+
   it("round-trips a single-day all-day event without drift", async () => {
     const adapter = await makeAdapter();
     const parsed = adapter.parseRemoteEvent(

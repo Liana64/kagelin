@@ -2,7 +2,7 @@ export type FieldMap = Readonly<Record<string, readonly string[]>>;
 
 export const FIELD_MAP: FieldMap = {
   tasks: ["content", "description"],
-  habits: ["name", "description", "question", "unit"],
+  habits: ["name", "description", "question"],
   projects: ["name"],
   labels: ["name"],
   calendar_events: ["title", "description", "location", "category", "metadata"],

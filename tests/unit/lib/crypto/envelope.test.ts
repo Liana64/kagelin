@@ -65,6 +65,12 @@ describe("sealEnvelope / openEnvelope", () => {
       "Unrecognized ciphertext envelope",
     );
   });
+
+  it("refuses to seal with a wiped (all-zero) key", async () => {
+    await expect(
+      sealEnvelope(new Uint8Array(32), new TextEncoder().encode("x")),
+    ).rejects.toThrow("wiped key");
+  });
 });
 
 describe("isEnvelope", () => {

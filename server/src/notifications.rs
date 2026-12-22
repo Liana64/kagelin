@@ -1,14 +1,20 @@
 use crate::db::{new_id, now_iso};
-use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 fn parse_iso_or_ymd_utc(raw: &str) -> Option<DateTime<Utc>> {
+    let raw = raw.trim();
     if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
         return Some(dt.with_timezone(&Utc));
     }
-    if let Ok(d) = NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d") {
-        return d.and_hms_opt(0, 0, 0).map(|ndt| Utc.from_utc_datetime(&ndt));
+    if let Ok(ndt) = raw.parse::<NaiveDateTime>() {
+        return Some(Utc.from_utc_datetime(&ndt));
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
+        return d
+            .and_hms_opt(0, 0, 0)
+            .map(|ndt| Utc.from_utc_datetime(&ndt));
     }
     None
 }
@@ -114,7 +120,7 @@ pub fn sync_task_notifications(
     let prefs = get_user_notification_prefs(conn, user_id);
     let now = now_iso();
 
-    if let Some(due) = due_date {
+    if let Some(due) = due_date.filter(|d| !d.is_empty()) {
         if prefs.due_date_alerts {
             let payload = json!({
                 "title": "Task due",
@@ -130,7 +136,7 @@ pub fn sync_task_notifications(
         }
     }
 
-    if let Some(do_dt) = do_date {
+    if let Some(do_dt) = do_date.filter(|d| !d.is_empty()) {
         if prefs.do_date_alerts {
             let payload = json!({
                 "title": "Scheduled task",
@@ -339,12 +345,9 @@ pub fn snooze_reminder(
     let now = Utc::now();
     let now_str = now.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
     let snooze_until_dt = now + Duration::milliseconds((safe_minutes * 60_000.0) as i64);
-    let snooze_until = snooze_until_dt
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string();
+    let snooze_until = snooze_until_dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
 
-    let mut payload: Value =
-        serde_json::from_str(&raw_payload).unwrap_or_else(|_| json!({}));
+    let mut payload: Value = serde_json::from_str(&raw_payload).unwrap_or_else(|_| json!({}));
     if !payload.is_object() {
         payload = json!({});
     }
@@ -356,7 +359,16 @@ pub fn snooze_reminder(
                  FROM calendar_events
                  WHERE id = ?1 AND user_id = ?2",
                 params![reference_id, user_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .optional()?;
 

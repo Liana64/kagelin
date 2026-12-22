@@ -73,6 +73,11 @@ export interface AuthErrorLike {
   status?: number;
 }
 
+export interface PasswordReauth {
+  nonce?: string;
+  currentPassword?: string;
+}
+
 export interface AuthSession {
   access_token?: string;
   user: {
@@ -367,7 +372,7 @@ export interface AuthRepository {
   }): Promise<{ error: AuthErrorLike | null }>;
   updatePassword(
     password: string,
-    nonce?: string,
+    reauth?: PasswordReauth,
   ): Promise<{ error: AuthErrorLike | null }>;
   hasPassword(): Promise<boolean>;
   setupOwner?(

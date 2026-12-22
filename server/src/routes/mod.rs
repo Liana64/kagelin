@@ -28,10 +28,7 @@ pub fn parse_if_match(headers: &HeaderMap) -> ApiResult<Option<i64>> {
     } else {
         trimmed
     };
-    if inner.is_empty()
-        || inner.starts_with('0')
-        || !inner.bytes().all(|b| b.is_ascii_digit())
-    {
+    if inner.is_empty() || inner.starts_with('0') || !inner.bytes().all(|b| b.is_ascii_digit()) {
         return Err(ApiError::BadRequest(
             "INVALID_IF_MATCH",
             "If-Match header must be a positive integer version".into(),

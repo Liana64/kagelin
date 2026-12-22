@@ -51,6 +51,21 @@ function roundStep(num: number): number {
   return Math.round(num * 1e9) / 1e9;
 }
 
+// Display is always String(value), so "." stays a decimal point even where it groups digits.
+export function parseNumberInput(text: string, locale?: string): number {
+  const parts = new Intl.NumberFormat(locale).formatToParts(10000.5);
+  const separator = (type: Intl.NumberFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  const group = separator("group");
+  const decimal = separator("decimal");
+  let normalized = text.replace(/\s/g, "");
+  if (group && group !== ".") normalized = normalized.split(group).join("");
+  if (decimal && decimal !== ".") {
+    normalized = normalized.split(decimal).join(".");
+  }
+  return /\d/.test(normalized) ? Number(normalized) : NaN;
+}
+
 export function NumberField({
   id,
   value,
@@ -120,8 +135,7 @@ export function NumberField({
       onValueChange?.(null, { reason: "input-clear" });
       return;
     }
-    if (trimmed === "-" || trimmed === "." || trimmed === "-.") return;
-    const parsed = Number(trimmed);
+    const parsed = parseNumberInput(trimmed);
     if (!Number.isFinite(parsed)) return;
     const next = allowOutOfRange ? parsed : clampValue(parsed, min, max);
     setLastEmitted(next);
@@ -139,7 +153,7 @@ export function NumberField({
       }
       return;
     }
-    const parsed = Number(trimmed);
+    const parsed = parseNumberInput(trimmed);
     if (!Number.isFinite(parsed)) return;
     const clamped = clampValue(parsed, min, max);
     if (clamped !== value) {

@@ -16,7 +16,7 @@ use kagelin_server::{
     db::Database,
     inject_script_nonce,
     push::{PushScheduler, encrypt_web_push_payload},
-    routes::caldav::parse_multistatus,
+    routes::caldav::{has_path_smuggling, parse_multistatus},
     secrets::{
         decrypt_push_token, decrypt_secret_pair, encrypt_push_token, encrypt_secret_pair,
         load_or_create_secrets,
@@ -49,7 +49,10 @@ fn test_app(trust_proxy: bool, static_dir: Option<PathBuf>) -> (axum::Router, Ar
     (build_app(state.clone()), state)
 }
 
-async fn send(app: &axum::Router, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Value) {
+async fn send(
+    app: &axum::Router,
+    req: Request<Body>,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
     let res = app.clone().oneshot(req).await.expect("oneshot failed");
     let status = res.status();
     let headers = res.headers().clone();
@@ -237,6 +240,20 @@ async fn auth_lifecycle_csrf_and_password_reset() {
     assert_eq!(st, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"]["code"], "INVALID_CREDENTIALS");
 
+    let (st, _, body) = send(
+        &app,
+        json_req(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            Some(&cookie),
+            Some("http://localhost:3000"),
+            json!({ "currentPassword": "wrong-password-123", "password": "brand-new-strong-password" }),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "INVALID_CURRENT_PASSWORD");
+
     // Change password invalidates old cookie and issues new one
     let (st, hdrs, _) = send(
         &app,
@@ -245,7 +262,7 @@ async fn auth_lifecycle_csrf_and_password_reset() {
             "/api/v1/auth/change-password",
             Some(&cookie),
             Some("http://localhost:3000"),
-            json!({ "password": "brand-new-strong-password" }),
+            json!({ "currentPassword": "correct-horse-battery", "password": "brand-new-strong-password" }),
         ),
     )
     .await;
@@ -253,11 +270,7 @@ async fn auth_lifecycle_csrf_and_password_reset() {
     let new_cookie = extract_cookie(&hdrs);
     assert_ne!(cookie, new_cookie);
 
-    let (_, _, old_sess) = send(
-        &app,
-        get_req("/api/v1/auth/session", Some(&cookie), None),
-    )
-    .await;
+    let (_, _, old_sess) = send(&app, get_req("/api/v1/auth/session", Some(&cookie), None)).await;
     assert!(old_sess["session"].is_null());
 
     // One-shot env password reset + idempotency using credential_enc_key
@@ -279,6 +292,26 @@ async fn auth_lifecycle_csrf_and_password_reset() {
     .await
     .unwrap();
     assert!(active2 && !applied2);
+
+    let legacy = hex::encode(<Sha256 as sha2::Digest>::digest(b"legacy-reset-password-1"));
+    state
+        .db
+        .with_conn(|c| {
+            c.execute(
+                "UPDATE system_meta SET value = ?1 WHERE key = 'reset_owner_password_sentinel'",
+                [&legacy],
+            )
+        })
+        .unwrap();
+    let (active3, applied3) = apply_env_password_reset_if_needed(
+        &state.db,
+        &state.auth_guard,
+        Some("legacy-reset-password-1"),
+        &state.secrets.credential_enc_key,
+    )
+    .await
+    .unwrap();
+    assert!(active3 && !applied3);
 
     // Login with reset password succeeds
     let (st, _, body) = send(
@@ -331,7 +364,11 @@ async fn full_crud_if_match_and_sw_actions() {
             .body(Body::from(json!({ "name": "Renamed" }).to_string()))
             .unwrap();
         let (st, _, body) = send(&app, req).await;
-        assert_eq!(st, StatusCode::BAD_REQUEST, "expected 400 for If-Match={bad}");
+        assert_eq!(
+            st,
+            StatusCode::BAD_REQUEST,
+            "expected 400 for If-Match={bad}"
+        );
         assert_eq!(body["error"]["code"], "INVALID_IF_MATCH");
     }
 
@@ -570,7 +607,8 @@ async fn full_crud_if_match_and_sw_actions() {
     assert_eq!(claim2["claimed"], false);
 
     let integrity: String = state.db.with_conn(|c| {
-        c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap()
+        c.query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap()
     });
     assert_eq!(integrity, "ok");
 }
@@ -598,18 +636,33 @@ async fn push_target_ssrf_and_secrets_crypto() {
             ),
         )
         .await;
-        assert_eq!(st, StatusCode::BAD_REQUEST, "expected SSRF block for {blocked}");
+        assert_eq!(
+            st,
+            StatusCode::BAD_REQUEST,
+            "expected SSRF block for {blocked}"
+        );
     }
 
     // Cloud IMDS & IPv6 link-local stay blocked even when allow_private=true
-    assert!(is_blocked_ip("169.254.169.254".parse::<IpAddr>().unwrap(), true));
+    assert!(is_blocked_ip(
+        "169.254.169.254".parse::<IpAddr>().unwrap(),
+        true
+    ));
     assert!(is_blocked_ip("fe80::1".parse::<IpAddr>().unwrap(), true));
-    assert!(is_blocked_ip("64:ff9b::127.0.0.1".parse::<IpAddr>().unwrap(), false));
-    assert!(is_blocked_ip("64:ff9b::169.254.169.254".parse::<IpAddr>().unwrap(), true));
+    assert!(is_blocked_ip(
+        "64:ff9b::127.0.0.1".parse::<IpAddr>().unwrap(),
+        false
+    ));
+    assert!(is_blocked_ip(
+        "64:ff9b::169.254.169.254".parse::<IpAddr>().unwrap(),
+        true
+    ));
 
     // Corrupt secrets.json fails fast instead of silently overwriting
-    let bad_path =
-        std::env::temp_dir().join(format!("kagelin-corrupt-secrets-{}.json", uuid::Uuid::new_v4()));
+    let bad_path = std::env::temp_dir().join(format!(
+        "kagelin-corrupt-secrets-{}.json",
+        uuid::Uuid::new_v4()
+    ));
     fs::write(&bad_path, "{not-valid-json").unwrap();
     assert!(load_or_create_secrets(bad_path.to_str().unwrap()).is_err());
     assert_eq!(fs::read_to_string(&bad_path).unwrap(), "{not-valid-json");
@@ -714,6 +767,20 @@ fn caldav_multistatus_ignores_404_propstat_and_reads_cdata() {
     assert_eq!(items[0].component_types, vec!["vevent"]);
 }
 
+#[test]
+fn caldav_proxy_allows_email_segments_but_not_smuggling() {
+    let email = ["dav", "calendars", "alice", "alice@example.com"];
+    assert!(!has_path_smuggling(
+        "/proxy/c/dav/calendars/alice/alice@example.com/",
+        &email
+    ));
+    assert!(has_path_smuggling("/proxy/c//evil@host/", &["evil@host"]));
+    assert!(has_path_smuggling(
+        "/proxy/c/dav/%2e%2e/x",
+        &["dav", "%2e%2e", "x"]
+    ));
+}
+
 #[tokio::test]
 async fn static_html_nonce_csp_rsc_and_traversal() {
     let dir = std::env::temp_dir().join(format!("kagelin-static-test-{}", uuid::Uuid::new_v4()));
@@ -739,11 +806,7 @@ async fn static_html_nonce_csp_rsc_and_traversal() {
 
     let (app, _) = test_app(false, Some(dir.clone()));
 
-    let res = app
-        .clone()
-        .oneshot(get_req("/", None, None))
-        .await
-        .unwrap();
+    let res = app.clone().oneshot(get_req("/", None, None)).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let csp = res
         .headers()
@@ -760,7 +823,8 @@ async fn static_html_nonce_csp_rsc_and_traversal() {
         .split('\'')
         .next()
         .unwrap();
-    let html = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    let html =
+        String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(html.contains(&format!("<script nonce=\"{nonce}\" data-nonce=\"x\">")));
     assert!(html.contains("self.__next_f.push(\"<script>inner</script>\")"));
 
@@ -795,11 +859,7 @@ async fn static_html_nonce_csp_rsc_and_traversal() {
 
     // Path traversal (raw and percent-encoded) blocked
     for bad in ["/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd"] {
-        let trav = app
-            .clone()
-            .oneshot(get_req(bad, None, None))
-            .await
-            .unwrap();
+        let trav = app.clone().oneshot(get_req(bad, None, None)).await.unwrap();
         assert_eq!(trav.status(), StatusCode::NOT_FOUND);
     }
 

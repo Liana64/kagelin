@@ -250,7 +250,11 @@ async fn create_event(
                 json_opt_str(&input, "location"),
                 start_time,
                 end_time,
-                if json_bool(&input, "all_day", false) { 1i64 } else { 0i64 },
+                if json_bool(&input, "all_day", false) {
+                    1i64
+                } else {
+                    0i64
+                },
                 reminder_minutes,
                 json_opt_str(&input, "color").unwrap_or_else(|| "#4B6CB7".into()),
                 json_opt_str(&input, "category"),
@@ -528,7 +532,10 @@ async fn cas_clear_event_sync(
     let expected = json_opt_str(&input, "expectedUpdatedAt").unwrap_or_default();
     let updates = input.get("updates").and_then(|v| v.as_object());
 
-    let mut sets = vec!["sync_state = NULL".to_string(), "updated_at = ?".to_string()];
+    let mut sets = vec![
+        "sync_state = NULL".to_string(),
+        "updated_at = ?".to_string(),
+    ];
     let mut vals = vec![SqlValue::Text(now_iso())];
     if let Some(u) = updates {
         if let Some(rem) = u.get("remote_id") {

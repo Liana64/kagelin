@@ -45,6 +45,7 @@ const NON_CONTENT: Record<string, string[]> = {
     "habit_type",
     "frequency_period",
     "target_type",
+    "unit",
   ],
   habit_imports: ["source_app"],
   calendar_events: [
@@ -167,7 +168,6 @@ describe("field map covers every content-bearing column", () => {
         "habits.name",
         "habits.description",
         "habits.question",
-        "habits.unit",
         "projects.name",
         "labels.name",
         "calendar_events.title",

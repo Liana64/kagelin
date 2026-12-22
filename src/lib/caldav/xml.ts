@@ -26,7 +26,6 @@ const parser = new XMLParser({
   removeNSPrefix: true,
   trimValues: true,
   parseTagValue: false,
-  processEntities: false,
   isArray: (tagName) => ARRAY_TAGS.has(tagName),
 });
 

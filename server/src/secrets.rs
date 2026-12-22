@@ -48,7 +48,9 @@ fn write_secrets_atomic(path: &Path, secrets: &ServerSecrets) -> std::io::Result
     }
     let tmp_name = format!(
         "{}.{}.{}.tmp",
-        path.file_name().and_then(|s| s.to_str()).unwrap_or("secrets.json"),
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("secrets.json"),
         std::process::id(),
         random_hex(6),
     );
@@ -154,10 +156,16 @@ pub fn encrypt_secret_pair(plaintext: &str, key_hex: &str) -> Result<(String, St
     Ok((B64.encode(ct), B64.encode(iv)))
 }
 
-pub fn decrypt_secret_pair(ciphertext_b64: &str, iv_b64: &str, key_hex: &str) -> Result<String, String> {
+pub fn decrypt_secret_pair(
+    ciphertext_b64: &str,
+    iv_b64: &str,
+    key_hex: &str,
+) -> Result<String, String> {
     let cipher = cipher_from_hex(key_hex)?;
     let iv = B64.decode(iv_b64).map_err(|_| "Invalid IV".to_string())?;
-    let ct = B64.decode(ciphertext_b64).map_err(|_| "Invalid ciphertext".to_string())?;
+    let ct = B64
+        .decode(ciphertext_b64)
+        .map_err(|_| "Invalid ciphertext".to_string())?;
     if iv.len() != 12 {
         return Err("Invalid IV length".into());
     }

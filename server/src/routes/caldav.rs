@@ -344,14 +344,14 @@ pub fn parse_multistatus(xml: &str) -> Vec<DavItem> {
                         ps.is_calendar = true;
                     }
                 } else if name == "comp"
-                    && stack.last().map(String::as_str)
-                        == Some("supported-calendar-component-set")
+                    && stack.last().map(String::as_str) == Some("supported-calendar-component-set")
                 {
                     if let Some(ref mut ps) = cur_ps {
                         for attr in e.attributes().flatten() {
                             if local_name_lower(attr.key.as_ref()) == "name" {
                                 let v = String::from_utf8_lossy(&attr.value).to_ascii_uppercase();
-                                if v == "VEVENT" && !ps.component_types.iter().any(|x| x == "vevent")
+                                if v == "VEVENT"
+                                    && !ps.component_types.iter().any(|x| x == "vevent")
                                 {
                                     ps.component_types.push("vevent".into());
                                 } else if v == "VTODO"
@@ -367,21 +367,19 @@ pub fn parse_multistatus(xml: &str) -> Vec<DavItem> {
             }
             Ok(Event::Empty(e)) => {
                 let name = local_name_lower(e.name().as_ref());
-                if name == "calendar"
-                    && stack.last().map(String::as_str) == Some("resourcetype")
-                {
+                if name == "calendar" && stack.last().map(String::as_str) == Some("resourcetype") {
                     if let Some(ref mut ps) = cur_ps {
                         ps.is_calendar = true;
                     }
                 } else if name == "comp"
-                    && stack.last().map(String::as_str)
-                        == Some("supported-calendar-component-set")
+                    && stack.last().map(String::as_str) == Some("supported-calendar-component-set")
                 {
                     if let Some(ref mut ps) = cur_ps {
                         for attr in e.attributes().flatten() {
                             if local_name_lower(attr.key.as_ref()) == "name" {
                                 let v = String::from_utf8_lossy(&attr.value).to_ascii_uppercase();
-                                if v == "VEVENT" && !ps.component_types.iter().any(|x| x == "vevent")
+                                if v == "VEVENT"
+                                    && !ps.component_types.iter().any(|x| x == "vevent")
                                 {
                                     ps.component_types.push("vevent".into());
                                 } else if v == "VTODO"
@@ -916,9 +914,9 @@ async fn handle_disconnect(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn has_path_smuggling(raw_path: &str, segments: &[&str]) -> bool {
+pub fn has_path_smuggling(raw_path: &str, segments: &[&str]) -> bool {
     let lower = raw_path.to_ascii_lowercase();
-    if raw_path.contains(['?', '#', '@', '\\', '\0'])
+    if raw_path.contains(['?', '#', '\\', '\0'])
         || raw_path.bytes().any(|b| b < 0x20 || b == 0x7f)
         || raw_path.contains("//")
         || lower.contains("%2e")
@@ -934,7 +932,7 @@ fn has_path_smuggling(raw_path: &str, segments: &[&str]) -> bool {
             || *seg == "."
             || seg.is_empty()
             || seg.contains("..")
-            || seg.contains(['@', '?', '#', '\\', '\0'])
+            || seg.contains(['?', '#', '\\', '\0'])
             || sl.contains("%2e")
             || sl.contains("%00")
         {
@@ -1013,15 +1011,15 @@ async fn handle_proxy_inner(
         return Err(ApiError::not_found("CalDAV connection not found"));
     };
 
-    let username = decrypt_secret_pair(&u_ct, &u_iv, &state.secrets.credential_enc_key)
-        .map_err(|_| {
+    let username =
+        decrypt_secret_pair(&u_ct, &u_iv, &state.secrets.credential_enc_key).map_err(|_| {
             ApiError::unauthorized_code(
                 "AUTH_FAILED",
                 "Stored CalDAV credentials could not be decrypted; reconnect required",
             )
         })?;
-    let password = decrypt_secret_pair(&p_ct, &p_iv, &state.secrets.credential_enc_key)
-        .map_err(|_| {
+    let password =
+        decrypt_secret_pair(&p_ct, &p_iv, &state.secrets.credential_enc_key).map_err(|_| {
             ApiError::unauthorized_code(
                 "AUTH_FAILED",
                 "Stored CalDAV credentials could not be decrypted; reconnect required",
@@ -1122,7 +1120,10 @@ async fn handle_proxy_path(
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/connect", post(handle_connect))
-        .route("/connections/{id}/credentials", patch(handle_update_credentials))
+        .route(
+            "/connections/{id}/credentials",
+            patch(handle_update_credentials),
+        )
         .route("/connections/{id}", delete(handle_disconnect))
         .route("/proxy/{connection_id}/", any(handle_proxy_root))
         .route("/proxy/{connection_id}/{*path}", any(handle_proxy_path))

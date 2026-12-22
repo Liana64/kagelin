@@ -269,4 +269,40 @@ describe("conflictCopyStore", () => {
       await keyStore.clear();
     }
   });
+
+  it("starts over when persisted copies were sealed under a key that is gone", async () => {
+    vi.resetModules();
+    const { keyStore } = await import("@/lib/crypto/keyStore");
+    const { generateMasterKey } = await import("@/lib/crypto/masterKey");
+    const { conflictCopyStore: store } =
+      await import("@/lib/sync/conflict-copies");
+    const copy = (entityId: string) => ({
+      entityType: "task" as const,
+      entityId,
+      displayTitle: entityId,
+      losingPatch: { content: entityId },
+      expectedVersion: 1,
+      actualVersion: 2,
+    });
+    await keyStore.save("user-e2ee", await generateMasterKey(), "1");
+
+    try {
+      await store.record(copy("old"));
+      expect(idbStore.get(CONFLICT_COPIES_IDB_KEY)).toMatchObject({
+        encrypted: true,
+      });
+      await keyStore.save("user-e2ee", await generateMasterKey(), "2");
+
+      vi.resetModules();
+      const { conflictCopyStore: freshStore } =
+        await import("@/lib/sync/conflict-copies");
+      await freshStore.hydrate();
+      expect(freshStore.getSnapshot()).toEqual([]);
+
+      await freshStore.record(copy("new"));
+      expect(freshStore.getSnapshot().map((c) => c.entityId)).toEqual(["new"]);
+    } finally {
+      await keyStore.clear();
+    }
+  });
 });

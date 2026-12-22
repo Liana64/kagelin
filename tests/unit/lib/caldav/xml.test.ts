@@ -100,6 +100,27 @@ describe("CalDAV XML parser & builders", () => {
     );
   });
 
+  it("decodes predefined XML entities as escaped by SabreDAV", () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+      <d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav">
+        <d:response>
+          <d:href>/dav/cal/a.ics</d:href>
+          <d:propstat>
+            <d:prop>
+              <d:getetag>&quot;5c3a0f&quot;</d:getetag>
+              <cal:calendar-data>BEGIN:VCALENDAR
+SUMMARY:Tom &amp; Jerry &lt;3
+END:VCALENDAR</cal:calendar-data>
+            </d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status>
+          </d:propstat>
+        </d:response>
+      </d:multistatus>`;
+    const [item] = parseMultiStatus(xml);
+    expect(item.etag).toBe('"5c3a0f"');
+    expect(item.calendarData).toContain("SUMMARY:Tom & Jerry <3");
+  });
+
   it("extracts DAV:error tags", () => {
     const errXml = `<?xml version="1.0" encoding="utf-8"?>
       <d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">

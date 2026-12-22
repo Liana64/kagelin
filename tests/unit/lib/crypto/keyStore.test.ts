@@ -35,6 +35,22 @@ describe("keyStore", () => {
     expect(await keyStore.loadUserId()).toBe("user-a");
   });
 
+  it("leaves loaded keyrings intact across fresh reloads and saves, wiping them only on clear", async () => {
+    await keyStore.save("user-a", new Uint8Array([7, 7, 7]), "1", {
+      "0": new Uint8Array([5, 5]),
+    });
+    const ring = await keyStore.loadKeyring("user-a");
+    await keyStore.loadUserId({ fresh: true });
+    await keyStore.save("user-a", new Uint8Array([8, 8, 8]), "2");
+
+    expect(ring?.key).toEqual(new Uint8Array([7, 7, 7]));
+    expect(ring?.retired["0"]).toEqual(new Uint8Array([5, 5]));
+
+    const current = await keyStore.loadKeyring("user-a");
+    await keyStore.clear();
+    expect(current?.key).toEqual(new Uint8Array(3));
+  });
+
   it("clear removes the saved key", async () => {
     await keyStore.save("user-a", new Uint8Array([1, 2, 3]));
     await keyStore.clear();

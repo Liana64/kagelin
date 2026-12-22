@@ -11,10 +11,26 @@ use std::{
 const MAX_PRE_MIGRATE_BACKUPS: usize = 3;
 
 const MIGRATIONS: &[(i64, &str, &str)] = &[
-    (1, "initial", include_str!("../../src/server/db/migrations/0001_initial.sql")),
-    (2, "push_targets", include_str!("../../src/server/db/migrations/0002_push_targets.sql")),
-    (3, "caldav_sync", include_str!("../../src/server/db/migrations/0003_caldav_sync.sql")),
-    (4, "record_version", include_str!("../../src/server/db/migrations/0004_record_version.sql")),
+    (
+        1,
+        "initial",
+        include_str!("../../src/server/db/migrations/0001_initial.sql"),
+    ),
+    (
+        2,
+        "push_targets",
+        include_str!("../../src/server/db/migrations/0002_push_targets.sql"),
+    ),
+    (
+        3,
+        "caldav_sync",
+        include_str!("../../src/server/db/migrations/0003_caldav_sync.sql"),
+    ),
+    (
+        4,
+        "record_version",
+        include_str!("../../src/server/db/migrations/0004_record_version.sql"),
+    ),
 ];
 
 pub struct Database {
@@ -105,13 +121,9 @@ fn run_migrations(conn: &mut Connection, db_path: &str) -> rusqlite::Result<()> 
     if !is_memory_path(db_path) {
         let p = Path::new(db_path);
         if p.exists() && fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false) {
-            let backup_dir = p
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join("backups");
-            fs::create_dir_all(&backup_dir).map_err(|e| {
-                rusqlite::Error::ToSqlConversionFailure(Box::new(e))
-            })?;
+            let backup_dir = p.parent().unwrap_or_else(|| Path::new(".")).join("backups");
+            fs::create_dir_all(&backup_dir)
+                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

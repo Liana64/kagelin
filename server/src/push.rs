@@ -207,7 +207,10 @@ pub fn upsert_push_target(
         )
     };
 
-    let id = existing.as_ref().map(|e| e.id.clone()).unwrap_or_else(new_id);
+    let id = existing
+        .as_ref()
+        .map(|e| e.id.clone())
+        .unwrap_or_else(new_id);
     let created_at = existing
         .as_ref()
         .map(|e| e.created_at.clone())
@@ -274,9 +277,11 @@ pub fn record_push_target_result(
 }
 
 pub fn has_enabled_push_target(conn: &Connection) -> bool {
-    conn.query_row("SELECT 1 FROM push_targets WHERE enabled = 1 LIMIT 1", [], |r| {
-        r.get::<_, i64>(0)
-    })
+    conn.query_row(
+        "SELECT 1 FROM push_targets WHERE enabled = 1 LIMIT 1",
+        [],
+        |r| r.get::<_, i64>(0),
+    )
     .optional()
     .ok()
     .flatten()
@@ -358,7 +363,11 @@ pub async fn dispatch_to_external_target(
     let req = if target.kind == "ntfy" {
         let clean_title = {
             let t = sanitize_single_line(title);
-            if t.is_empty() { "Kagelin".to_string() } else { t }
+            if t.is_empty() {
+                "Kagelin".to_string()
+            } else {
+                t
+            }
         };
         let encoded_title = if clean_title.bytes().any(|b| !(0x20..=0x7e).contains(&b)) {
             format!("=?UTF-8?B?{}?=", B64.encode(clean_title.as_bytes()))
@@ -479,7 +488,8 @@ pub fn encrypt_web_push_payload(
     record.extend_from_slice(plaintext);
     record.push(0x02);
 
-    let cipher = Aes128Gcm::new_from_slice(&cek).map_err(|_| "AES-128-GCM init failed".to_string())?;
+    let cipher =
+        Aes128Gcm::new_from_slice(&cek).map_err(|_| "AES-128-GCM init failed".to_string())?;
     let ciphertext = cipher
         .encrypt(Nonce::from_slice(&nonce), record.as_slice())
         .map_err(|_| "Web Push payload encryption failed".to_string())?;
@@ -510,8 +520,7 @@ fn build_vapid_jwt(endpoint: &str, vapid_priv_b64url: &str) -> Result<String, St
     let priv_bytes = B64URL
         .decode(vapid_priv_b64url)
         .map_err(|_| "Invalid VAPID private key".to_string())?;
-    let key =
-        SigningKey::from_slice(&priv_bytes).map_err(|_| "Invalid P-256 key".to_string())?;
+    let key = SigningKey::from_slice(&priv_bytes).map_err(|_| "Invalid P-256 key".to_string())?;
     let sig: Signature = key.sign(signing_input.as_bytes());
     let sig_b64 = B64URL.encode(sig.to_bytes());
     Ok(format!("{signing_input}.{sig_b64}"))
@@ -692,8 +701,9 @@ fn habit_window_unsatisfied(
     ) else {
         return false;
     };
-    let Ok(rows) = stmt.query_map(params![habit_id, start_date, end_date], |r| r.get::<_, f64>(0))
-    else {
+    let Ok(rows) = stmt.query_map(params![habit_id, start_date, end_date], |r| {
+        r.get::<_, f64>(0)
+    }) else {
         return false;
     };
 
@@ -735,7 +745,12 @@ fn enqueue_daily_briefings(db: &Database, now: DateTime<Utc>) {
         let date_str = date.format("%Y-%m-%d").to_string();
 
         let kinds = [
-            ("morning", "briefing", prefs.morning_briefing, local.hour() == 8),
+            (
+                "morning",
+                "briefing",
+                prefs.morning_briefing,
+                local.hour() == 8,
+            ),
             ("evening", "evening", prefs.evening_plan, local.hour() == 18),
         ];
 
@@ -1190,10 +1205,7 @@ impl PushScheduler {
             return Ok(());
         }
 
-        *self
-            .last_tick_at
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(now_str.clone());
+        *self.last_tick_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(now_str.clone());
         enqueue_daily_briefings(&self.db, now);
         enqueue_due_habit_reminders(&self.db, now);
 
@@ -1242,7 +1254,9 @@ impl PushScheduler {
         for (id, user_id, event_type, raw_payload, retry_count) in due_rows {
             let (web_targets, target_opt) = self.db.with_conn(|c| {
                 let subs: Vec<WebPushTarget> = c
-                    .prepare("SELECT endpoint, subscription FROM push_subscriptions WHERE user_id = ?1")
+                    .prepare(
+                        "SELECT endpoint, subscription FROM push_subscriptions WHERE user_id = ?1",
+                    )
                     .and_then(|mut s| {
                         s.query_map(params![user_id], |r| {
                             Ok(WebPushTarget::from_row(r.get(0)?, &r.get::<_, String>(1)?))

@@ -149,6 +149,48 @@ describe("Self-Hosted Hono Server Integration", () => {
     expect(goodOrigin.status).toBe(201);
   });
 
+  it("changes the password only with the current password", async () => {
+    const pushScheduler = createPushScheduler(kagelinDb.db, secrets);
+    const app = createSelfHostedApp({
+      db: kagelinDb.db,
+      secrets,
+      pushScheduler,
+    });
+
+    const setupRes = await app.request("http://localhost/api/v1/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "owner@example.com",
+        password: "super-secure-password",
+      }),
+    });
+    const cookie = setupRes.headers.get("set-cookie")!.split(";")[0];
+    const changePassword = (currentPassword: string) =>
+      app.request("http://localhost/api/v1/auth/change-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+          Origin: "http://localhost",
+        },
+        body: JSON.stringify({
+          currentPassword,
+          password: "brand-new-strong-password",
+        }),
+      });
+
+    const wrong = await changePassword("not-the-password");
+    expect(wrong.status).toBe(403);
+    expect(await wrong.json()).toMatchObject({
+      error: { code: "INVALID_CURRENT_PASSWORD" },
+    });
+
+    const changed = await changePassword("super-secure-password");
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("set-cookie")).toContain("kagelin_session=");
+  });
+
   it("caps scrypt concurrency at 2 and rate-limits excessive login attempts", async () => {
     await Promise.all(
       Array.from({ length: 6 }, (_, i) =>

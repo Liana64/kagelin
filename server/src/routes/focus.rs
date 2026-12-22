@@ -457,7 +457,9 @@ async fn update_timer(
         sync_timer_notifications(
             c,
             &auth.user_id,
-            row.get("is_running").and_then(|v| v.as_bool()).unwrap_or(false),
+            row.get("is_running")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             row.get("ends_at").and_then(|v| v.as_str()),
             row.get("mode").and_then(|v| v.as_str()).unwrap_or("focus"),
         )?;
@@ -474,7 +476,9 @@ async fn timer_now(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let _ = require_user(&state.db, &headers)?;
-    Ok(Json(json!({ "server_now_ms": Utc::now().timestamp_millis() })))
+    Ok(Json(
+        json!({ "server_now_ms": Utc::now().timestamp_millis() }),
+    ))
 }
 
 async fn claim_timer(
@@ -488,7 +492,9 @@ async fn claim_timer(
         return Err(ApiError::bad_request("expectedEndsAt required"));
     };
     let next = input.get("nextState").and_then(|v| v.as_object());
-    let is_running = next.map(|m| json_bool(m, "is_running", false)).unwrap_or(false);
+    let is_running = next
+        .map(|m| json_bool(m, "is_running", false))
+        .unwrap_or(false);
     let updated_at = next
         .and_then(|m| json_opt_str(m, "updated_at"))
         .unwrap_or_else(now_iso);

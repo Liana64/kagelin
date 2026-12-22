@@ -290,7 +290,7 @@ BEGIN
   SELECT p.id, p.timezone
   FROM public.profiles p
   WHERE
-    -- Is it 8 AM in their timezone? Guard invalid user-supplied timezones so one row can't abort the RPC.
+    -- Is it 8 AM in their timezone? Protect against invalid user-supplied timezones so one row can't abort the RPC.
     (public.at_timezone_or_null(now(), p.timezone))::time >= '08:00:00'
     AND (public.at_timezone_or_null(now(), p.timezone))::time < '09:00:00'
     -- Haven't received a briefing in the last 20 hours
@@ -1007,10 +1007,10 @@ CREATE TABLE IF NOT EXISTS public.habits (
   reminder_time TEXT,
   reminder_days INT NOT NULL DEFAULT 127,
   habit_type TEXT NOT NULL DEFAULT 'boolean' CHECK (habit_type IN ('boolean', 'measurable')),
-  frequency_count INT NOT NULL DEFAULT 1 CHECK (frequency_count >= 1),
-  frequency_period TEXT NOT NULL DEFAULT 'day' CHECK (frequency_period IN ('day', 'week', 'month')),
-  target_type TEXT NOT NULL DEFAULT 'at_least' CHECK (target_type IN ('at_least', 'at_most')),
-  target_value NUMERIC CHECK (target_value IS NULL OR target_value >= 0),
+  frequency_count INT,
+  frequency_period TEXT DEFAULT 'day' CHECK (frequency_period IN ('day', 'week', 'month')),
+  target_type TEXT DEFAULT 'at_least' CHECK (target_type IN ('at_least', 'at_most')),
+  target_value REAL,
   unit TEXT,
   -- N-in-D window length; source of truth over frequency_period (ADR 0019).
   frequency_days INT CHECK (frequency_days BETWEEN 1 AND 365)
@@ -2402,7 +2402,7 @@ CREATE TRIGGER tasks_reject_unmigrated_plaintext
 
 CREATE TRIGGER habits_reject_unmigrated_plaintext
   BEFORE INSERT OR UPDATE ON public.habits
-  FOR EACH ROW EXECUTE FUNCTION public.reject_unmigrated_plaintext('name', 'description', 'question', 'unit');
+  FOR EACH ROW EXECUTE FUNCTION public.reject_unmigrated_plaintext('name', 'description', 'question');
 
 CREATE TRIGGER projects_reject_unmigrated_plaintext
   BEFORE INSERT OR UPDATE ON public.projects

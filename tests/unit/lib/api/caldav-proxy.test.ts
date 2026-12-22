@@ -198,6 +198,36 @@ describe("CalDAV BFF handlers", () => {
     expect(traversalRes.status).toBe(400);
   });
 
+  it("proxies email-named collections to the stored origin", async () => {
+    const { store } = createMemoryStore();
+    const connId = await seedCredential(store);
+    let capturedUrl = "";
+
+    const res = await handleCalDavProxy(
+      new Request(
+        `https://app.kagelin.com/api/caldav/proxy/${connId}/dav/calendars/alice/alice@example.com/`,
+        { method: "GET" },
+      ),
+      connId,
+      ["dav", "calendars", "alice", "alice@example.com"],
+      {
+        userId: "user-1",
+        store,
+        encKeyHex: TEST_KEY_HEX,
+        allowPrivateIps: false,
+        fetchFn: async (url) => {
+          capturedUrl = String(url);
+          return new Response("ok", { status: 200 });
+        },
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(capturedUrl).toBe(
+      "https://cal.example.com/dav/calendars/alice/alice@example.com/",
+    );
+  });
+
   it("tunnels PROPFIND/REPORT over POST, injects Basic Auth, and forwards Retry-After", async () => {
     const { store } = createMemoryStore();
     const connId = await seedCredential(store);

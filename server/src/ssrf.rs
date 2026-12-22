@@ -185,7 +185,8 @@ impl Resolve for StrictPinnedResolver {
                 return Err(Box::new(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
                     "Unexpected DNS lookup for unpinned host",
-                )) as Box<dyn std::error::Error + Send + Sync>);
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
             }
             let iter: Addrs = Box::new(addrs.into_iter());
             Ok(iter)

@@ -163,16 +163,20 @@ export async function applyEnvPasswordResetIfNeeded(
     return { resetPasswordEnvActive: true, didReset: false };
   }
 
+  const legacySentinel = crypto
+    .createHash("sha256")
+    .update(trimmed)
+    .digest("hex");
   const sentinel = sentinelKey
     ? `hmac:${crypto.createHmac("sha256", Buffer.from(sentinelKey, "hex")).update(trimmed).digest("hex")}`
-    : crypto.createHash("sha256").update(trimmed).digest("hex");
+    : legacySentinel;
   const existing = db
     .prepare(
       "SELECT value FROM system_meta WHERE key = 'reset_owner_password_sentinel'",
     )
     .get() as { value: string } | undefined;
 
-  if (existing?.value === sentinel) {
+  if (existing?.value === sentinel || existing?.value === legacySentinel) {
     return { resetPasswordEnvActive: true, didReset: false };
   }
 

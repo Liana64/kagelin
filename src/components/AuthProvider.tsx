@@ -26,6 +26,7 @@ import { migrationIntent } from "@/lib/migration/intent";
 import { clearTelemetryQueue } from "@/lib/telemetry/client";
 import { resetTelemetryConsent } from "@/lib/telemetry/store";
 import type { OAuthProviderId } from "@/lib/auth/providers";
+import type { PasswordReauth } from "@/lib/data/types";
 import type {
   User,
   Session,
@@ -65,7 +66,7 @@ type AuthContextType = {
   ) => Promise<{ error: AuthError | null }>;
   updatePassword: (
     password: string,
-    nonce?: string,
+    reauth?: PasswordReauth,
   ) => Promise<{ error: AuthError | null }>;
   reauthenticate: () => Promise<{ error: AuthError | null }>;
   linkIdentity: (
@@ -344,10 +345,10 @@ export function AuthProvider({
   );
 
   const updatePassword = useCallback(
-    async (password: string, nonce?: string) => {
+    async (password: string, reauth?: PasswordReauth) => {
       const { error } = await getDataAdapter().auth.updatePassword(
         password,
-        nonce,
+        reauth,
       );
       return { error: error as AuthError | null };
     },

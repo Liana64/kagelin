@@ -45,13 +45,12 @@ export function generateICS(
     vevent.addPropertyWithValue("dtstamp", stamp);
 
     if (event.allDay) {
-      const startTime = toAllDayIcalTime(event.start);
-      let endTime = toAllDayIcalTime(event.end);
-      if (endTime.compare(startTime) <= 0) {
-        endTime = startTime.clone();
-        endTime.adjust(1, 0, 0, 0);
-      }
-      vevent.addPropertyWithValue("dtstart", startTime);
+      const lastDay = new Date(
+        Math.max(event.end.getTime() - 1, event.start.getTime()),
+      );
+      const endTime = toAllDayIcalTime(lastDay);
+      endTime.adjust(1, 0, 0, 0);
+      vevent.addPropertyWithValue("dtstart", toAllDayIcalTime(event.start));
       vevent.addPropertyWithValue("dtend", endTime);
     } else {
       const safeEnd =

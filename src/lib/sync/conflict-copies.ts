@@ -206,26 +206,25 @@ async function ensureHydratedInternal(capturedEpoch: number): Promise<void> {
     requiresEncryption = true;
     const activeUserId = await keyStore.loadUserId();
     if (capturedEpoch !== purgeEpoch) return;
-    if (activeUserId !== rawStored.userId) {
-      return;
-    }
-    const ring = await keyStore.loadKeyring(rawStored.userId);
-    if (capturedEpoch !== purgeEpoch) return;
-    if (!ring) {
-      return;
-    }
-    const key = keyForEnvelope(ring, rawStored.payload);
-    if (!key) return;
-    try {
-      const bytes = await openEnvelope(
-        key,
-        rawStored.payload,
-        conflictCopyBinding(rawStored.userId),
-      );
-      const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    if (!activeUserId) return;
+    // Copies sealed for another account or under a dropped key never open again; start over.
+    if (activeUserId === rawStored.userId) {
+      const ring = await keyStore.loadKeyring(rawStored.userId);
+      if (capturedEpoch !== purgeEpoch) return;
+      if (!ring) return;
+      const key = keyForEnvelope(ring, rawStored.payload);
+      const bytes = key
+        ? await openEnvelope(
+            key,
+            rawStored.payload,
+            conflictCopyBinding(rawStored.userId),
+          ).catch(() => null)
+        : null;
+      if (capturedEpoch !== purgeEpoch) return;
+      const parsed: unknown = bytes
+        ? JSON.parse(new TextDecoder().decode(bytes))
+        : null;
       if (Array.isArray(parsed)) stored = parsed as ConflictCopy[];
-    } catch {
-      return;
     }
   } else if (Array.isArray(rawStored)) {
     stored = rawStored as ConflictCopy[];

@@ -38,6 +38,7 @@ describe("AccountSection", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
     mockUseSearchParams.mockReturnValue(new URLSearchParams());
     mockRpc.mockResolvedValue({ data: false, error: null });
     mockReauthenticate.mockResolvedValue({ error: null });
@@ -230,10 +231,41 @@ describe("AccountSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Set password" }));
 
     await waitFor(() => {
-      expect(mockUpdatePassword).toHaveBeenCalledWith("hunter2222", undefined);
+      expect(mockUpdatePassword).toHaveBeenCalledWith("hunter2222", {
+        nonce: undefined,
+        currentPassword: undefined,
+      });
     });
     // Initial mount + the post-success refetch.
     await waitFor(() => expect(mockRpc).toHaveBeenCalledTimes(2));
+  });
+
+  it("requires the current password on Self-Hosted and sends it with the change", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DEPLOYMENT_MODE", "self-hosted");
+    mockUpdatePassword.mockResolvedValue({ error: null });
+
+    setupAuth();
+    renderWithQueryClient(<AccountSection />);
+
+    const submit = await screen.findByRole("button", {
+      name: "Change password",
+    });
+    fireEvent.change(screen.getByLabelText("New Password"), {
+      target: { value: "hunter2222" },
+    });
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Current Password"), {
+      target: { value: "old-secret-1" },
+    });
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(mockUpdatePassword).toHaveBeenCalledWith("hunter2222", {
+        nonce: undefined,
+        currentPassword: "old-secret-1",
+      });
+    });
   });
 
   it("prompts for a verification code when GoTrue requires reauthentication, then retries with the nonce", async () => {
@@ -263,10 +295,10 @@ describe("AccountSection", () => {
     );
 
     await waitFor(() => {
-      expect(mockUpdatePassword).toHaveBeenLastCalledWith(
-        "hunter2222",
-        "123456",
-      );
+      expect(mockUpdatePassword).toHaveBeenLastCalledWith("hunter2222", {
+        nonce: "123456",
+        currentPassword: undefined,
+      });
     });
     expect(
       screen.queryByLabelText("Verification code"),
@@ -297,10 +329,10 @@ describe("AccountSection", () => {
     );
 
     await waitFor(() => {
-      expect(mockUpdatePassword).toHaveBeenLastCalledWith(
-        "hunter2222",
-        "123456",
-      );
+      expect(mockUpdatePassword).toHaveBeenLastCalledWith("hunter2222", {
+        nonce: "123456",
+        currentPassword: undefined,
+      });
     });
   });
 

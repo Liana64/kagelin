@@ -134,7 +134,9 @@ fn find_script_close(bytes: &[u8], start: usize) -> usize {
         {
             let next = bytes[i + 8];
             if matches!(next, b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'\x0c' | b'/') {
-                return find_tag_end(bytes, i + 8).map(|e| e + 1).unwrap_or(bytes.len());
+                return find_tag_end(bytes, i + 8)
+                    .map(|e| e + 1)
+                    .unwrap_or(bytes.len());
             }
         }
         i += 1;
@@ -167,7 +169,10 @@ pub fn inject_script_nonce(html: &str, nonce: &str) -> String {
 
         if lt + 7 <= bytes.len() && bytes[lt + 1..lt + 7].eq_ignore_ascii_case(b"script") {
             let boundary = bytes.get(lt + 7).copied();
-            if matches!(boundary, Some(b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'\x0c')) {
+            if matches!(
+                boundary,
+                Some(b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'\x0c')
+            ) {
                 if let Some(gt) = find_tag_end(bytes, lt + 7) {
                     let attrs = &html[lt + 7..gt];
                     let self_closing = attrs.trim_end().ends_with('/');
@@ -205,7 +210,10 @@ async fn security_headers_middleware(
     let mut res = next.run(req).await;
     let headers = res.headers_mut();
     headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     headers.insert(
         "referrer-policy",
         HeaderValue::from_static("strict-origin-when-cross-origin"),
@@ -224,11 +232,7 @@ async fn security_headers_middleware(
     res
 }
 
-async fn csrf_middleware(
-    State(state): State<Arc<AppState>>,
-    req: Request,
-    next: Next,
-) -> Response {
+async fn csrf_middleware(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     let has_session_cookie = parse_cookie(req.headers(), SESSION_COOKIE_NAME)
         .map(|v| !v.is_empty())
         .unwrap_or(false);
@@ -454,12 +458,12 @@ async fn static_fallback(State(state): State<Arc<AppState>>, req: Request) -> Re
     let Some(ref dir) = state.static_dir else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
-    let is_rsc = req
-        .headers()
-        .get("rsc")
-        .and_then(|v| v.to_str().ok())
-        == Some("1");
-    serve_static_file(dir, req.uri().path(), is_rsc)
+    let is_rsc = req.headers().get("rsc").and_then(|v| v.to_str().ok()) == Some("1");
+    let dir = dir.clone();
+    let path = req.uri().path().to_owned();
+    tokio::task::spawn_blocking(move || serve_static_file(&dir, &path, is_rsc))
+        .await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 pub fn build_app(state: Arc<AppState>) -> Router {
@@ -472,7 +476,10 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         .merge(routes::focus::router())
         .merge(routes::profile::router())
         .nest("/caldav", routes::caldav::router())
-        .layer(middleware::from_fn_with_state(state.clone(), csrf_middleware));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            csrf_middleware,
+        ));
 
     let mut app = Router::new()
         .route("/healthz", get(healthz))

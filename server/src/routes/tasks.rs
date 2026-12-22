@@ -41,17 +41,50 @@ fn map_task(row: &Row<'_>, with_project_archived: bool) -> rusqlite::Result<Valu
     let mut obj = Map::new();
     obj.insert("id".into(), json!(row.get::<_, String>("id")?));
     obj.insert("user_id".into(), json!(row.get::<_, String>("user_id")?));
-    obj.insert("project_id".into(), json!(row.get::<_, Option<String>>("project_id")?));
-    obj.insert("parent_id".into(), json!(row.get::<_, Option<String>>("parent_id")?));
-    obj.insert("content".into(), json!(row.get::<_, Option<String>>("content")?));
-    obj.insert("description".into(), json!(row.get::<_, Option<String>>("description")?));
-    obj.insert("priority".into(), json!(row.get::<_, i64>("priority").unwrap_or(4)));
-    obj.insert("due_date".into(), json!(row.get::<_, Option<String>>("due_date")?));
-    obj.insert("do_date".into(), json!(row.get::<_, Option<String>>("do_date")?));
-    obj.insert("is_evening".into(), json!(row.get::<_, i64>("is_evening").unwrap_or(0) != 0));
-    obj.insert("is_completed".into(), json!(row.get::<_, i64>("is_completed").unwrap_or(0) != 0));
-    obj.insert("completed_at".into(), json!(row.get::<_, Option<String>>("completed_at")?));
-    obj.insert("day_order".into(), json!(row.get::<_, i64>("day_order").unwrap_or(0)));
+    obj.insert(
+        "project_id".into(),
+        json!(row.get::<_, Option<String>>("project_id")?),
+    );
+    obj.insert(
+        "parent_id".into(),
+        json!(row.get::<_, Option<String>>("parent_id")?),
+    );
+    obj.insert(
+        "content".into(),
+        json!(row.get::<_, Option<String>>("content")?),
+    );
+    obj.insert(
+        "description".into(),
+        json!(row.get::<_, Option<String>>("description")?),
+    );
+    obj.insert(
+        "priority".into(),
+        json!(row.get::<_, i64>("priority").unwrap_or(4)),
+    );
+    obj.insert(
+        "due_date".into(),
+        json!(row.get::<_, Option<String>>("due_date")?),
+    );
+    obj.insert(
+        "do_date".into(),
+        json!(row.get::<_, Option<String>>("do_date")?),
+    );
+    obj.insert(
+        "is_evening".into(),
+        json!(row.get::<_, i64>("is_evening").unwrap_or(0) != 0),
+    );
+    obj.insert(
+        "is_completed".into(),
+        json!(row.get::<_, i64>("is_completed").unwrap_or(0) != 0),
+    );
+    obj.insert(
+        "completed_at".into(),
+        json!(row.get::<_, Option<String>>("completed_at")?),
+    );
+    obj.insert(
+        "day_order".into(),
+        json!(row.get::<_, i64>("day_order").unwrap_or(0)),
+    );
     obj.insert(
         "recurrence".into(),
         parse_json_col(row.get::<_, Option<String>>("recurrence")?, Value::Null),
@@ -64,19 +97,43 @@ fn map_task(row: &Row<'_>, with_project_archived: bool) -> rusqlite::Result<Valu
         "reminder_days".into(),
         json!(row.get::<_, Option<i64>>("reminder_days")?.unwrap_or(127)),
     );
-    obj.insert("google_event_id".into(), json!(row.get::<_, Option<String>>("google_event_id")?));
-    obj.insert("google_etag".into(), json!(row.get::<_, Option<String>>("google_etag")?));
+    obj.insert(
+        "google_event_id".into(),
+        json!(row.get::<_, Option<String>>("google_event_id")?),
+    );
+    obj.insert(
+        "google_etag".into(),
+        json!(row.get::<_, Option<String>>("google_etag")?),
+    );
     obj.insert(
         "remote_calendar_id".into(),
         json!(row.get::<_, Option<String>>("remote_calendar_id")?),
     );
-    obj.insert("remote_id".into(), json!(row.get::<_, Option<String>>("remote_id")?));
+    obj.insert(
+        "remote_id".into(),
+        json!(row.get::<_, Option<String>>("remote_id")?),
+    );
     obj.insert("etag".into(), json!(row.get::<_, Option<String>>("etag")?));
-    obj.insert("ics_uid".into(), json!(row.get::<_, Option<String>>("ics_uid")?));
-    obj.insert("sync_state".into(), json!(row.get::<_, Option<String>>("sync_state")?));
-    obj.insert("version".into(), json!(row.get::<_, i64>("version").unwrap_or(1)));
-    obj.insert("created_at".into(), json!(row.get::<_, String>("created_at")?));
-    obj.insert("updated_at".into(), json!(row.get::<_, String>("updated_at")?));
+    obj.insert(
+        "ics_uid".into(),
+        json!(row.get::<_, Option<String>>("ics_uid")?),
+    );
+    obj.insert(
+        "sync_state".into(),
+        json!(row.get::<_, Option<String>>("sync_state")?),
+    );
+    obj.insert(
+        "version".into(),
+        json!(row.get::<_, i64>("version").unwrap_or(1)),
+    );
+    obj.insert(
+        "created_at".into(),
+        json!(row.get::<_, String>("created_at")?),
+    );
+    obj.insert(
+        "updated_at".into(),
+        json!(row.get::<_, String>("updated_at")?),
+    );
 
     if with_project_archived {
         let archived: Option<i64> = row.get("project_is_archived")?;
@@ -172,8 +229,16 @@ async fn create_project(
     let name = json_opt_str(&input, "name").unwrap_or_default();
     let color = json_opt_str(&input, "color").unwrap_or_else(|| "#D0BCFF".into());
     let view_style = json_opt_str(&input, "view_style").unwrap_or_else(|| "list".into());
-    let is_inbox = if json_bool(&input, "is_inbox", false) { 1i64 } else { 0i64 };
-    let is_archived = if json_bool(&input, "is_archived", false) { 1i64 } else { 0i64 };
+    let is_inbox = if json_bool(&input, "is_inbox", false) {
+        1i64
+    } else {
+        0i64
+    };
+    let is_archived = if json_bool(&input, "is_archived", false) {
+        1i64
+    } else {
+        0i64
+    };
     let sort_order = json_i64(&input, "sort_order", 0);
 
     let project = state.db.with_conn(|c| -> ApiResult<Value> {
@@ -216,7 +281,11 @@ async fn batch_delete_projects(
     let ids: Vec<String> = input
         .get("ids")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     if !ids.is_empty() {
         state.db.with_tx(|c| -> rusqlite::Result<()> {
@@ -306,8 +375,10 @@ async fn update_project(
             "UPDATE projects SET {} WHERE id = ? AND user_id = ? RETURNING *",
             sets.join(", ")
         );
-        Ok(c.query_row(&sql, params_from_iter(vals.iter()), map_project)
-            .optional()?)
+        Ok(
+            c.query_row(&sql, params_from_iter(vals.iter()), map_project)
+                .optional()?,
+        )
     })?;
 
     let Some(updated) = updated else {
@@ -413,7 +484,12 @@ async fn list_tasks(
         .format("%Y-%m-%dT%H:%M:%S%.3fZ")
         .to_string();
     let today_end = Local
-        .from_local_datetime(&now_local.date_naive().and_hms_milli_opt(23, 59, 59, 999).unwrap())
+        .from_local_datetime(
+            &now_local
+                .date_naive()
+                .and_hms_milli_opt(23, 59, 59, 999)
+                .unwrap(),
+        )
         .earliest()
         .map(|d| d.with_timezone(&Utc))
         .unwrap_or_else(Utc::now)
@@ -675,7 +751,10 @@ async fn cas_clear_task_sync(
     let expected = json_opt_str(&input, "expectedUpdatedAt").unwrap_or_default();
     let updates = input.get("updates").and_then(|v| v.as_object());
 
-    let mut sets = vec!["sync_state = NULL".to_string(), "updated_at = ?".to_string()];
+    let mut sets = vec![
+        "sync_state = NULL".to_string(),
+        "updated_at = ?".to_string(),
+    ];
     let mut vals = vec![SqlValue::Text(now_iso())];
     if let Some(u) = updates {
         if let Some(rem) = u.get("remote_id") {
@@ -724,15 +803,17 @@ async fn max_day_order(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let auth = require_user(&state.db, &headers)?;
-    let max_val: i64 = state.db.with_conn(|c| {
-        c.query_row(
-            "SELECT day_order FROM tasks WHERE user_id = ?1 ORDER BY day_order DESC LIMIT 1",
-            params![auth.user_id],
-            |r| r.get(0),
-        )
-        .optional()
-    })?
-    .unwrap_or(-1);
+    let max_val: i64 = state
+        .db
+        .with_conn(|c| {
+            c.query_row(
+                "SELECT day_order FROM tasks WHERE user_id = ?1 ORDER BY day_order DESC LIMIT 1",
+                params![auth.user_id],
+                |r| r.get(0),
+            )
+            .optional()
+        })?
+        .unwrap_or(-1);
     Ok(Json(json!({ "maxDayOrder": max_val })))
 }
 
@@ -743,10 +824,7 @@ async fn recurring_duplicates(
 ) -> ApiResult<Json<Value>> {
     let auth = require_user(&state.db, &headers)?;
     let due_date_iso = q.get("dueDateIso").cloned().unwrap_or_default();
-    let project_id = q
-        .get("projectId")
-        .filter(|s| s.as_str() != "null")
-        .cloned();
+    let project_id = q.get("projectId").filter(|s| s.as_str() != "null").cloned();
     let rows: Vec<Value> = state.db.with_conn(|c| -> rusqlite::Result<Vec<Value>> {
         if let Some(pid) = project_id {
             let mut stmt = c.prepare(
@@ -957,7 +1035,10 @@ fn update_task_in_conn(
             c,
             user_id,
             id,
-            updated.get("content").and_then(|v| v.as_str()).unwrap_or(""),
+            updated
+                .get("content")
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
             updated.get("due_date").and_then(|v| v.as_str()),
             updated.get("do_date").and_then(|v| v.as_str()),
             updated
@@ -1017,7 +1098,11 @@ async fn batch_update_tasks(
     let ids: Vec<String> = input
         .get("ids")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     let updates = input
         .get("updates")
@@ -1045,7 +1130,11 @@ async fn batch_delete_tasks(
     let ids: Vec<String> = input
         .get("ids")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     if !ids.is_empty() {
         state.db.with_tx(|c| -> rusqlite::Result<()> {
@@ -1256,20 +1345,22 @@ async fn list_labels(
         q.get("limit").and_then(|s| s.parse().ok()),
         q.get("offset").and_then(|s| s.parse().ok()),
     );
-    let (data, total) = state.db.with_conn(|c| -> rusqlite::Result<(Vec<Value>, i64)> {
-        let total: i64 = c.query_row(
-            "SELECT COUNT(*) FROM labels WHERE user_id = ?1",
-            params![auth.user_id],
-            |r| r.get(0),
-        )?;
-        let mut stmt = c.prepare(
+    let (data, total) = state
+        .db
+        .with_conn(|c| -> rusqlite::Result<(Vec<Value>, i64)> {
+            let total: i64 = c.query_row(
+                "SELECT COUNT(*) FROM labels WHERE user_id = ?1",
+                params![auth.user_id],
+                |r| r.get(0),
+            )?;
+            let mut stmt = c.prepare(
             "SELECT * FROM labels WHERE user_id = ?1 ORDER BY name ASC, id ASC LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = stmt
-            .query_map(params![auth.user_id, limit, offset], map_label)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok((rows, total))
-    })?;
+            let rows = stmt
+                .query_map(params![auth.user_id, limit, offset], map_label)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok((rows, total))
+        })?;
     Ok(Json(json!({ "data": data, "total": total })))
 }
 
@@ -1327,7 +1418,10 @@ async fn update_label(
     vals.push(SqlValue::Text(auth.user_id.clone()));
     let updated = state.db.with_conn(|c| -> rusqlite::Result<Option<Value>> {
         let changes = c.execute(
-            &format!("UPDATE labels SET {} WHERE id = ? AND user_id = ?", sets.join(", ")),
+            &format!(
+                "UPDATE labels SET {} WHERE id = ? AND user_id = ?",
+                sets.join(", ")
+            ),
             params_from_iter(vals.iter()),
         )?;
         if changes == 0 {
@@ -1511,7 +1605,9 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/projects/batch-delete", post(batch_delete_projects))
         .route(
             "/projects/{id}",
-            get(get_project).patch(update_project).delete(delete_project),
+            get(get_project)
+                .patch(update_project)
+                .delete(delete_project),
         )
         .route("/tasks", get(list_tasks).post(create_task))
         .route("/tasks/subtask-summaries", get(list_subtask_summaries))
@@ -1521,7 +1617,10 @@ pub fn router() -> Router<Arc<AppState>> {
         )
         .route("/tasks/pending-deletes/{id}", delete(delete_pending_delete))
         .route("/tasks/batch-upsert", post(batch_upsert_tasks))
-        .route("/tasks/unlink-project/{project_id}", post(unlink_project_tasks))
+        .route(
+            "/tasks/unlink-project/{project_id}",
+            post(unlink_project_tasks),
+        )
         .route("/tasks/max-day-order", get(max_day_order))
         .route("/tasks/recurring-duplicates", get(recurring_duplicates))
         .route("/tasks/batch", post(batch_create_tasks))
@@ -1529,7 +1628,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/tasks/batch-delete", post(batch_delete_tasks))
         .route("/tasks/move-to-inbox", post(move_tasks_to_inbox))
         .route("/tasks/complete", post(complete_task_from_notification))
-        .route("/tasks/by-project/{project_id}", delete(delete_tasks_by_project))
+        .route(
+            "/tasks/by-project/{project_id}",
+            delete(delete_tasks_by_project),
+        )
         .route("/tasks/completed", delete(delete_completed_tasks))
         .route(
             "/tasks/{id}",
