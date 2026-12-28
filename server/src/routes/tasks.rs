@@ -4,6 +4,7 @@ use crate::{
     db::{clamp_pagination, new_id, now_iso},
     error::{ApiError, ApiResult},
     notifications::{cancel_task_notifications, sync_task_notifications},
+    push::{local_midnight_utc, parse_tz},
     routes::{
         json_bool, json_bool_sql, json_i64, json_non_empty_str, json_opt_str, json_to_sql,
         parse_if_match, parse_json_col, placeholders, q_non_empty, read_json_object,
@@ -17,7 +18,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{delete, get, patch, post},
 };
-use chrono::{Local, TimeZone, Utc};
+use chrono::{Duration, Utc};
 use rusqlite::{OptionalExtension, Row, params, params_from_iter, types::Value as SqlValue};
 use serde_json::{Map, Value, json};
 use std::{collections::HashMap, sync::Arc};
@@ -475,26 +476,18 @@ async fn list_tasks(
         return Ok(Json(json!({ "data": data, "total": total })));
     }
 
-    let now_local = Local::now();
-    let today_start = Local
-        .from_local_datetime(&now_local.date_naive().and_hms_opt(0, 0, 0).unwrap())
-        .earliest()
-        .map(|d| d.with_timezone(&Utc))
-        .unwrap_or_else(Utc::now)
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string();
-    let today_end = Local
-        .from_local_datetime(
-            &now_local
-                .date_naive()
-                .and_hms_milli_opt(23, 59, 59, 999)
-                .unwrap(),
+    let tz_name: Option<String> = state.db.with_conn(|c| {
+        c.query_row(
+            "SELECT timezone FROM profiles WHERE id = ?1",
+            params![auth.user_id],
+            |r| r.get(0),
         )
-        .earliest()
-        .map(|d| d.with_timezone(&Utc))
-        .unwrap_or_else(Utc::now)
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string();
+        .optional()
+    })?;
+    let tz = parse_tz(tz_name.as_deref());
+    let today = Utc::now().with_timezone(&tz).date_naive();
+    let today_start = local_midnight_utc(today, tz);
+    let today_end = local_midnight_utc(today + Duration::days(1), tz);
 
     let include_subtasks = q.get("includeSubtasks").map(String::as_str) != Some("false");
     let show_completed = q.get("showCompleted").map(String::as_str) != Some("false");
@@ -507,7 +500,7 @@ async fn list_tasks(
     }
     match q.get("filter").map(String::as_str) {
         Some("today") => {
-            where_parts.push("(t.do_date <= ? OR t.due_date <= ?)");
+            where_parts.push("(t.do_date < ? OR t.due_date < ?)");
             vals.push(SqlValue::Text(today_end.clone()));
             vals.push(SqlValue::Text(today_end));
         }
