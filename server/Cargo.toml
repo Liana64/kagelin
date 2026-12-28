@@ -2,7 +2,7 @@
 name = "kagelin-server"
 version = "1.59.1"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [dependencies]
 aes-gcm = "0.10"
