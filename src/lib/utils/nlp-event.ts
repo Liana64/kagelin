@@ -1,4 +1,5 @@
 import * as chrono from "chrono-node";
+import { addDays, differenceInCalendarDays } from "date-fns";
 
 export interface ParsedEventInput {
   title: string;
@@ -12,11 +13,13 @@ export interface ParsedEventInput {
  *
  * @param input - The raw text input (e.g., "Lunch at 1pm tomorrow")
  * @param refDate - The reference date for relative parsing (defaults to today)
+ * @param day - Day that input without a date of its own lands on (e.g., "at 5pm")
  * @returns ParsedEventInput with title, start, end, and allDay flag
  */
 export function parseEventInput(
   input: string,
   refDate: Date = new Date(),
+  day?: Date,
 ): ParsedEventInput {
   const trimmed = input.trim();
   if (!trimmed) {
@@ -30,9 +33,15 @@ export function parseEventInput(
   }
 
   const result = results[0];
-  const start = result.start.date();
+  const hasDate = (["day", "weekday", "month"] as const).some((component) =>
+    result.start.isCertain(component),
+  );
+  const parsedStart = result.start.date();
+  const dayShift =
+    day && !hasDate ? differenceInCalendarDays(day, parsedStart) : 0;
+  const start = addDays(parsedStart, dayShift);
   const end = result.end
-    ? result.end.date()
+    ? addDays(result.end.date(), dayShift)
     : new Date(start.getTime() + 3600000);
 
   // result.text is just the matched date fragment (e.g. "1pm" or "at 1pm" out

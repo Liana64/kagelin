@@ -232,8 +232,8 @@ export function EventView({
   const isRecurring = !!event?.metadata?.recurring_series_id;
 
   useEffect(() => {
-    if (event || !title || title.length < 3) return;
-    const parsed = parseEventInput(title);
+    if (!open || event || !title || title.length < 3) return;
+    const parsed = parseEventInput(title, new Date(), normalizedDefaultDate);
     const start = parsed.start;
     const end = parsed.end;
     const isAllDay = parsed.allDay;
@@ -245,7 +245,7 @@ export function EventView({
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [title, setValue, event]);
+  }, [open, title, setValue, event, normalizedDefaultDate]);
 
   useScrollIsolation(locationListRef, locationOpen);
 

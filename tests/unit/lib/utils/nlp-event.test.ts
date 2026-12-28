@@ -37,6 +37,41 @@ describe("parseEventInput", () => {
     expect(result.end).toBeUndefined();
   });
 
+  describe("with a clicked day", () => {
+    const now = new Date(2026, 2, 26, 9);
+    const day = new Date(2026, 3, 10);
+
+    it.each([
+      ["Gym at 5pm", new Date(2026, 3, 10, 17), new Date(2026, 3, 10, 18)],
+      ["Party 10pm-2am", new Date(2026, 3, 10, 22), new Date(2026, 3, 11, 2)],
+      [
+        "Gym tomorrow 5pm",
+        new Date(2026, 2, 27, 17),
+        new Date(2026, 2, 27, 18),
+      ],
+      [
+        "Gym March 28 5pm",
+        new Date(2026, 2, 28, 17),
+        new Date(2026, 2, 28, 18),
+      ],
+    ])("resolves %s", (input, start, end) => {
+      expect(parseEventInput(input, now, day)).toMatchObject({ start, end });
+    });
+
+    it("keeps a named weekday", () => {
+      const input = "Gym Monday at 5pm";
+      expect(parseEventInput(input, now, day)).toEqual(
+        parseEventInput(input, now),
+      );
+    });
+
+    it("uses today when no day was clicked", () => {
+      expect(parseEventInput("Gym at 5pm", now).start).toEqual(
+        new Date(2026, 2, 26, 17),
+      );
+    });
+  });
+
   it("handles empty input gracefully", () => {
     const result = parseEventInput("", refDate);
     expect(result.title).toBe("");

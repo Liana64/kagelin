@@ -7,6 +7,7 @@ import {
   act,
 } from "@testing-library/react";
 import { EventView } from "@/components/calendar/EventView";
+import { parseEventInput } from "@/lib/utils/nlp-event";
 
 vi.mock("@/lib/hooks/useHaptic", () => ({
   useHaptic: () => ({
@@ -128,6 +129,24 @@ describe("EventView standalone component", () => {
       screen.getByRole("button", { name: /delete event/i }),
     ).toBeInTheDocument();
   });
+
+  it.each([defaultDate, undefined])(
+    "parses the title against the clicked day (%s)",
+    async (day) => {
+      render(<EventView defaultDate={day} onClose={vi.fn()} />);
+      await flushResetTimer();
+
+      fireEvent.change(screen.getByPlaceholderText(/add title/i), {
+        target: { value: "Gym at 5pm" },
+      });
+
+      expect(parseEventInput).toHaveBeenLastCalledWith(
+        "Gym at 5pm",
+        expect.any(Date),
+        day,
+      );
+    },
+  );
 
   it("triggers onClose upon successful form submission", async () => {
     const onClose = vi.fn();
