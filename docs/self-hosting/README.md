@@ -3,7 +3,7 @@
 Run Kagelin on your own server or NAS using a single Docker container with SQLite stored in `/data`.
 
 - **Lightweight:** Idles around 45–80 MB RAM (verified under a 256 MB limit).
-- **Multi-arch:** Supports `linux/amd64` and `linux/arm64`, running as non-root (`1000:1000`).
+- **Image:** `linux/amd64`, running as non-root (`1000:1000`).
 - **Private by default:** Zero telemetry or unsolicited outbound requests. Outbound calls only happen if you enable Web Push notifications, a Push target (`ntfy` / Webhook), or WebDAV backups.
 
 ## Quick Start
