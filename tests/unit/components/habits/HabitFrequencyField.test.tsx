@@ -182,7 +182,7 @@ describe("HabitFrequencyField — legacy N per day", () => {
     renderField({ count: 3, period: "day" });
     expect(isSelected(/daily/i)).toBe(true);
     expect(
-      screen.getByRole("textbox", { name: /habit frequency count/i }),
+      screen.getByRole("spinbutton", { name: /habit frequency count/i }),
     ).toHaveValue("3");
     expect(screen.getByText(/times per day/i)).toBeInTheDocument();
   });
