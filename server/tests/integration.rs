@@ -7,6 +7,7 @@ use axum::{
     http::{Method, Request, StatusCode},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64URL};
+use chrono::{DateTime, Duration, Utc};
 use hmac::{Hmac, Mac};
 use http_body_util::BodyExt;
 use kagelin_server::{
@@ -430,7 +431,7 @@ async fn full_crud_if_match_and_sw_actions() {
                 "content": "Ship Rust backend",
                 "project_id": proj_id,
                 "priority": 1,
-                "due_date": "2026-12-22T15:00:00.000Z"
+                "due_date": "2099-12-22T15:00:00.000Z"
             }),
         ),
     )
@@ -864,4 +865,153 @@ async fn static_html_nonce_csp_rsc_and_traversal() {
     }
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn today_follows_profile_timezone() {
+    let (app, _) = test_app(false, None);
+    let cookie = setup_owner(&app).await;
+    let orig = Some("http://localhost:3000");
+    let tz = chrono_tz::Pacific::Kiritimati;
+    let midnight = (Utc::now().with_timezone(&tz).date_naive() + Duration::days(1))
+        .and_hms_opt(0, 0, 0)
+        .unwrap()
+        .and_local_timezone(tz)
+        .unwrap()
+        .with_timezone(&Utc);
+    let iso = |t: DateTime<Utc>| t.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+
+    let (st, _, _) = send(
+        &app,
+        json_req(
+            Method::PATCH,
+            "/api/v1/profile",
+            Some(&cookie),
+            orig,
+            json!({ "timezone": tz.name() }),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    for (content, at) in [
+        ("tonight", midnight - Duration::minutes(1)),
+        ("tomorrow", midnight),
+    ] {
+        let (st, _, _) = send(
+            &app,
+            json_req(
+                Method::POST,
+                "/api/v1/tasks",
+                Some(&cookie),
+                orig,
+                json!({ "content": content, "do_date": iso(at) }),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+
+    let (_, _, body) = send(
+        &app,
+        get_req(
+            "/api/v1/tasks?filter=today&includeSubtasks=false",
+            Some(&cookie),
+            None,
+        ),
+    )
+    .await;
+    let today: Vec<_> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(today, ["tonight"]);
+}
+
+#[tokio::test]
+async fn past_reminders_never_queue_up() {
+    let (app, state) = test_app(false, None);
+    let cookie = setup_owner(&app).await;
+    let orig = Some("http://localhost:3000");
+    let past = "2020-01-01T09:00:00.000Z";
+    let pending = || -> i64 {
+        state.db.with_conn(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM notification_queue WHERE status = 'pending'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        })
+    };
+
+    for (uri, body) in [
+        (
+            "/api/v1/tasks",
+            json!({ "content": "overdue", "due_date": past, "do_date": past }),
+        ),
+        (
+            "/api/v1/events",
+            json!({ "title": "done", "start_time": past, "end_time": past }),
+        ),
+    ] {
+        let (st, _, _) = send(&app, json_req(Method::POST, uri, Some(&cookie), orig, body)).await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    assert_eq!(pending(), 0, "imported past items must not queue");
+
+    let (st, _, _) = send(
+        &app,
+        json_req(
+            Method::POST,
+            "/api/v1/tasks",
+            Some(&cookie),
+            orig,
+            json!({ "content": "later", "due_date": "2099-01-01T09:00:00.000Z" }),
+        ),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    state.push_scheduler.tick().await;
+    assert_eq!(pending(), 1, "future reminders survive without a channel");
+
+    state.db.with_conn(|c| {
+        c.execute(
+            "UPDATE notification_queue SET scheduled_at = ?1",
+            rusqlite::params![past],
+        )
+        .unwrap();
+    });
+    state.push_scheduler.tick().await;
+    assert_eq!(pending(), 0, "missed reminders lapse without a channel");
+}
+
+#[test]
+fn snapshot_is_a_consistent_copy_of_a_live_db() {
+    let dir = std::env::temp_dir().join(format!("kagelin-snapshot-{}", std::process::id()));
+    let db = Database::open(dir.join("kagelin.db").to_str().unwrap()).unwrap();
+    for value in ["first", "second"] {
+        db.with_conn(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO system_meta (key, value, updated_at) VALUES ('probe', ?1, '')",
+                [value],
+            )
+            .unwrap();
+        });
+        db.snapshot();
+        let copy = rusqlite::Connection::open(dir.join("backups/latest.db")).unwrap();
+        let ok: String = copy
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        let probe: String = copy
+            .query_row(
+                "SELECT value FROM system_meta WHERE key = 'probe'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((ok.as_str(), probe.as_str()), ("ok", value));
+    }
+    let _ = fs::remove_dir_all(dir);
 }
