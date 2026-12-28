@@ -34,16 +34,15 @@ async fn run_healthcheck(host: &str, port: u16) -> i32 {
 }
 
 fn run_check_db(path: &str) -> i32 {
-    let conn = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .or_else(|_| {
-        rusqlite::Connection::open_with_flags(
-            format!("file:{path}?immutable=1"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        )
-    });
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .or_else(|_| {
+                rusqlite::Connection::open_with_flags(
+                    format!("file:{path}?immutable=1"),
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                        | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+                )
+            });
     match conn.and_then(|c| c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))) {
         Ok(s) => {
             println!("PRAGMA integrity_check: {s}");
@@ -147,9 +146,11 @@ async fn main() {
     let ckpt_handle = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(15 * 60));
         interval.tick().await;
+        let mut snapshot = tokio::time::interval(Duration::from_secs(60 * 60));
         loop {
             tokio::select! {
                 _ = interval.tick() => db_ckpt.checkpoint_passive(),
+                _ = snapshot.tick() => db_ckpt.snapshot(),
                 _ = shutdown_rx_ckpt.changed() => break,
             }
         }

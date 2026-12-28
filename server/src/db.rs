@@ -90,6 +90,28 @@ fn prune_old_backups(backup_dir: &Path, keep: usize) {
     }
 }
 
+fn write_backup(conn: &Connection, db_path: &str, name: &str) -> rusqlite::Result<PathBuf> {
+    let io_err = |e: std::io::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+    let backup_dir = Path::new(db_path)
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups");
+    fs::create_dir_all(&backup_dir).map_err(io_err)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&backup_dir, fs::Permissions::from_mode(0o700));
+    }
+    let tmp = backup_dir.join(format!("{name}.tmp"));
+    let _ = fs::remove_file(&tmp);
+    precreate_600(&tmp);
+    let mut dst = Connection::open(&tmp)?;
+    Backup::new(conn, &mut dst)?.run_to_completion(100, Duration::from_millis(5), None)?;
+    drop(dst);
+    fs::rename(&tmp, backup_dir.join(name)).map_err(io_err)?;
+    Ok(backup_dir)
+}
+
 fn run_migrations(conn: &mut Connection, db_path: &str) -> rusqlite::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -121,23 +143,8 @@ fn run_migrations(conn: &mut Connection, db_path: &str) -> rusqlite::Result<()> 
     if !is_memory_path(db_path) {
         let p = Path::new(db_path);
         if p.exists() && fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false) {
-            let backup_dir = p.parent().unwrap_or_else(|| Path::new(".")).join("backups");
-            fs::create_dir_all(&backup_dir)
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&backup_dir, fs::Permissions::from_mode(0o700));
-            }
             let target_ver = pending[0].0;
-            let snapshot_path = backup_dir.join(format!("pre-migrate-v{target_ver}.db"));
-            precreate_600(&snapshot_path);
-            let mut dst = Connection::open(&snapshot_path)?;
-            {
-                let backup = Backup::new(conn, &mut dst)?;
-                backup.run_to_completion(100, Duration::from_millis(5), None)?;
-            }
-            chmod_600(&snapshot_path);
+            let backup_dir = write_backup(conn, db_path, &format!("pre-migrate-v{target_ver}.db"))?;
             prune_old_backups(&backup_dir, MAX_PRE_MIGRATE_BACKUPS);
         }
     }
@@ -268,6 +275,15 @@ impl Database {
         self.with_conn(|c| {
             let _ = c.execute_batch("PRAGMA wal_checkpoint(PASSIVE)");
         });
+    }
+
+    pub fn snapshot(&self) {
+        if is_memory_path(&self.db_path) {
+            return;
+        }
+        if let Err(err) = self.with_conn(|c| write_backup(c, &self.db_path, "latest.db")) {
+            eprintln!("[selfhosted] snapshot failed: {err}");
+        }
     }
 
     pub fn checkpoint_truncate(&self) {

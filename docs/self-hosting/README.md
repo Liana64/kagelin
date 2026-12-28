@@ -44,6 +44,7 @@ docker compose up -d
 | `PORT`                             | `3000`    | Port Kagelin listens on inside the container.                                                                        |
 | `KAGELIN_TRUST_PROXY`              | `false`   | Set to `true` when running behind an HTTPS reverse proxy.                                                            |
 | `KAGELIN_WEBDAV_ALLOW_PRIVATE_IPS` | `false`   | Set to `true` only if backing up to a WebDAV server on your local network (e.g., Synology or Nextcloud).             |
+| `KAGELIN_CALDAV_ALLOW_PRIVATE_IPS` | `false`   | Set to `true` only if syncing with a CalDAV server on your local network. Falls back to the WebDAV setting.          |
 | `KAGELIN_PUSH_ALLOW_PRIVATE_IPS`   | `false`   | Set to `true` only if sending `ntfy` or Webhook Push target notifications to a server on your LAN or Docker network. |
 | `KAGELIN_RESET_OWNER_PASSWORD`     | _(unset)_ | One-time owner password reset (minimum 10 characters).                                                               |
 
@@ -59,4 +60,5 @@ Self-hosted Kagelin does not require an email server. To reset the owner passwor
 
 - **Stop before replacing:** SQLite allows only one writer at a time. Always stop the old container before starting the new one — never run two containers against the same `/data` volume.
 - **Automatic pre-update backups:** Before applying database updates, Kagelin saves a snapshot in `/data/backups/` (keeping the latest 3).
+- **Volume backups:** Kagelin refreshes `/data/backups/latest.db` every hour. Restore from that copy; a file-level backup of the live `kagelin.db` can be inconsistent. Keep `secrets.json` with it.
 - **Portable exports:** Export or import your full workspace anytime from **Settings → Import & Export**.
