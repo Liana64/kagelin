@@ -199,7 +199,8 @@ vi.mock("next/dynamic", () => ({
 }));
 
 import AppShell from "@/components/layout/AppShell";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/components/AuthProvider";
 import { useDemoMode } from "@/lib/hooks/useDemoMode";
 
 describe("AppShell", () => {
@@ -287,6 +288,30 @@ describe("AppShell", () => {
       "pt-[calc(var(--mobile-header-height)+var(--offline-banner-height))]",
     );
   });
+
+  it.each([
+    ["/", false, true],
+    ["/habits", false, true],
+    ["/", true, false],
+    ["/login", false, false],
+  ])(
+    "signed out on %s (loading: %s) redirects to login: %s",
+    (path, loading, redirects) => {
+      const replace = vi.fn();
+      vi.mocked(usePathname).mockReturnValue(path);
+      vi.mocked(useRouter).mockReturnValue({ replace, push: vi.fn() } as any);
+      vi.mocked(useAuth).mockReturnValueOnce({ user: null, loading } as any);
+
+      render(
+        <AppShell>
+          <div>Content</div>
+        </AppShell>,
+      );
+
+      const calls = replace.mock.calls.filter(([to]) => to === "/login");
+      expect(calls.length > 0).toBe(redirects);
+    },
+  );
 
   it("fires app_opened telemetry on mount", async () => {
     vi.mocked(usePathname).mockReturnValue("/");

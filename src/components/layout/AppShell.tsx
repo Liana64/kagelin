@@ -501,15 +501,22 @@ function AppShellContent({ children }: AppShellProps) {
 
 export default function AppShell({ children }: AppShellProps) {
   const { user, loading } = useAuth();
+  const router = useRouter();
   const pathname = usePathname();
   const isBareRoute =
     AUTH_STANDALONE_ROUTES.includes(pathname) || isAdminRoute(pathname);
+  const needsLogin = !isBareRoute && !loading && !user;
 
   useBackAnchor();
 
   useEffect(() => {
     purgeLegacyStorage();
   }, []);
+
+  // Self-hosted builds have no middleware to redirect signed-out visitors.
+  useEffect(() => {
+    if (needsLogin) router.replace("/login");
+  }, [needsLogin, pathname, router]);
 
   return (
     <ProjectActionsProvider>
