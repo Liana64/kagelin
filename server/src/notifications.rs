@@ -19,6 +19,10 @@ fn parse_iso_or_ymd_utc(raw: &str) -> Option<DateTime<Utc>> {
     None
 }
 
+fn is_future(raw: &str) -> bool {
+    parse_iso_or_ymd_utc(raw).is_some_and(|t| t > Utc::now())
+}
+
 #[derive(Debug, Clone)]
 pub struct NotificationPrefs {
     pub morning_briefing: bool,
@@ -120,7 +124,7 @@ pub fn sync_task_notifications(
     let prefs = get_user_notification_prefs(conn, user_id);
     let now = now_iso();
 
-    if let Some(due) = due_date.filter(|d| !d.is_empty()) {
+    if let Some(due) = due_date.filter(|d| is_future(d)) {
         if prefs.due_date_alerts {
             let payload = json!({
                 "title": "Task due",
@@ -136,7 +140,7 @@ pub fn sync_task_notifications(
         }
     }
 
-    if let Some(do_dt) = do_date.filter(|d| !d.is_empty()) {
+    if let Some(do_dt) = do_date.filter(|d| is_future(d)) {
         if prefs.do_date_alerts {
             let payload = json!({
                 "title": "Scheduled task",
@@ -203,9 +207,11 @@ pub fn sync_event_notifications(
     let Some(start_utc) = parse_iso_or_ymd_utc(start_time) else {
         return Ok(());
     };
-    let scheduled_at = (start_utc - Duration::minutes(lead_minutes))
-        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
-        .to_string();
+    let remind_at = start_utc - Duration::minutes(lead_minutes);
+    if remind_at <= Utc::now() {
+        return Ok(());
+    }
+    let scheduled_at = remind_at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
 
     let payload = json!({
         "title": "Upcoming event",

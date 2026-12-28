@@ -650,11 +650,11 @@ pub async fn dispatch_web_push(
     summary
 }
 
-fn parse_tz(name: Option<&str>) -> Tz {
+pub fn parse_tz(name: Option<&str>) -> Tz {
     name.and_then(|s| s.parse::<Tz>().ok()).unwrap_or(Tz::UTC)
 }
 
-fn local_midnight_utc(date: NaiveDate, tz: Tz) -> String {
+pub fn local_midnight_utc(date: NaiveDate, tz: Tz) -> String {
     let dt = tz
         .with_ymd_and_hms(date.year(), date.month(), date.day(), 0, 0, 0)
         .earliest()
@@ -1196,6 +1196,11 @@ impl PushScheduler {
                 .format("%Y-%m-%dT%H:%M:%S%.3fZ")
                 .to_string();
             self.db.with_conn(|c| {
+                let _ = c.execute(
+                    "UPDATE notification_queue SET status = 'cancelled'
+                     WHERE status = 'pending' AND COALESCE(next_attempt_at, scheduled_at) <= ?1",
+                    params![now_str],
+                );
                 let _ = c.execute(
                     "DELETE FROM notification_queue WHERE status IN ('sent', 'failed', 'cancelled') AND created_at < ?1",
                     params![cutoff],
