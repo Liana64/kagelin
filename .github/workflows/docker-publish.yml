@@ -11,7 +11,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: achyuth072/kagelin
+  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build-and-push:
